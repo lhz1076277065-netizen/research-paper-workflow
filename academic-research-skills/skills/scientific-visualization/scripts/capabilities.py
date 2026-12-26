@@ -113,7 +113,12 @@ def main(argv=None):
         idx=load(a.index)
         if a.op=='list':r=listing(idx,a.role)
         elif a.op=='prepare':r=prepare(entry(idx,a.id),a.root,a.allow_network)
-        else:r=usage(entry(idx,a.id),load(a.prepared),a.input,a.output,a.step,a.mode,a.functions_run)
+        else:
+            if a.functions_run or a.mode in ('native_in_host','function_only'):
+                raise CapabilityError('不能自报原生调用。请使用 workflow.py native-run 或专业步骤 begin/finish')
+            r=usage(entry(idx,a.id),load(a.prepared),a.input,a.output,a.step,a.mode,False)
+            r.update(status='declared_only',execution_verified=False)
+            r['progress']['research_work_done']=False
         if getattr(a,'out',None):
             target=Path(a.out);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(json.dumps(r,ensure_ascii=False,indent=2)+'\n')
         print(json.dumps(r,ensure_ascii=False,indent=2));return 0

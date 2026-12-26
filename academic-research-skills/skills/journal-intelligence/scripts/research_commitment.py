@@ -16,7 +16,7 @@ import sys
 import uuid
 import artifact_io as A
 
-VERSION = '3.5.6'
+VERSION = '4.5.6'
 SCIENCE = ('objects','relationship','scope','completion_criteria','questions')
 ANSWER_STATES = {'unanswered','answered','inconclusive'}
 EXECUTION_STATES = {'not_run','working','completed','failed'}
@@ -136,7 +136,11 @@ def bind(state,root,specification,request,brief,request_quote,science_revision=F
     if old and not same_science:
         if not science_revision or not revision_reason or not revision_reason.strip():
             raise CommitmentError('The fixed scientific question changed; preserve it or supply the actual new user request and a science-revision reason')
-        if request_ref['sha256']==old['request']['sha256'] or quote==old['request_quote']:
+        grant=state.get('exploration_grant',{})
+        delegated=(state.get('scope')=='full' and grant.get('phase')==state.get('id') and
+                   grant.get('request')==request_ref and grant.get('quote')==quote and
+                   grant.get('allow_pivot') is True)
+        if not delegated and (request_ref['sha256']==old['request']['sha256'] or quote==old['request_quote']):
             raise CommitmentError('A science revision needs the new actual user instruction, not the original request relabeled as permission')
     if same_science and not _text(implementation_reason,'Implementation revision reason'):
         raise CommitmentError('Record why the implementation changed while preserving the original question')
@@ -150,6 +154,10 @@ def bind(state,root,specification,request,brief,request_quote,science_revision=F
     record.parent.mkdir(parents=True,exist_ok=True)
     with record.open('x',encoding='utf-8') as handle:handle.write(json.dumps(row,ensure_ascii=False,indent=2)+'\n')
     binding={**row,'record':_ref(root,record),'presentation':spec_ref}
+    if old and not same_science:
+        state.setdefault('science_branches',[]).append(dict(parent=old['id'],child=row['id'],reason=revision_reason,
+            delegated=delegated,old_results=state.get('research_results'),old_delivery=state.get('research_delivery'),
+            validation='exploratory_until_independently_confirmed'))
     if old:state.setdefault('research_commitment_history',[]).append(state['research_commitment'])
     state['research_commitment']=binding
     state.pop('research_results',None);state.pop('research_delivery',None)
@@ -171,7 +179,10 @@ def bind(state,root,specification,request,brief,request_quote,science_revision=F
         current=state.get('work_units',{}).get(state.get('current_unit'))
         if not same_science or (current and not work_current(binding,current)):
             state['current_unit']=None
-        if not same_science:state['latest_instruction']=quote
+        if not same_science and not delegated:state['latest_instruction']=quote
+        if not same_science and delegated:
+            state['stage']='feasibility'
+            state['local_data']=None
         state['next_action']='Reassess the '+('affected experimental design' if same_science else 'new scientific commitment')+' and use phase reassess to update the design within the preserved budget'
     return binding
 

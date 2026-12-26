@@ -154,7 +154,7 @@ def validate_start(index, start, current_phase=True):
         if current_phase and state.get('status')!='active':raise FlowError('No new professional completion in a stopped phase')
     return cap
 
-def finish(index, start, outputs, report, mode, current_phase=True):
+def finish(index, start, outputs, report, mode, current_phase=True, prior_native=None):
     cap=validate_start(index,start,current_phase)
     if mode not in {'adapted_in_host','native_in_host'}:
         raise FlowError('Reading, reference-only or function-only work cannot complete a professional step')
@@ -200,6 +200,42 @@ def finish(index, start, outputs, report, mode, current_phase=True):
         completed.update(purpose=start['purpose'],question_ids=start.get('question_ids',[]),work_kind=start.get('work_kind','primary'))
     if start.get('handoff_scope'):
         completed.update(handoff_scope=start['handoff_scope'],submission_readiness='not_assessed')
+    if start.get('v4'):
+        import workflow
+        import scientific_story
+        story=scientific_story.inspect(start,outputs,work)
+        if story:
+            completed['story']=story
+        publication=workflow.Publication.verify(start,work)
+        if publication is not None:
+            completed['publication']=publication
+        completed['execution_receipt']=workflow.verify_step(start,outputs,report)
+        discovered=workflow.Discovery.verify(start,outputs,work)
+        if discovered:
+            completed['discovery']=discovered
+        completed['use']['progress']['functions_run']=bool(completed['execution_receipt'])
+        if 'native_first' in start['v4']:
+            import native_dispatch as N
+            native=N.complete(start,outputs,current_phase,prior_native)
+            completed['native_receipt']=native
+            if native['count']:
+                if cap['repository'] in native['repositories']:
+                    completed['use'].update(mode='native_in_host',adaptation=None)
+                completed['use']['progress']['functions_run']=True
+                completed['use']['progress']['native_calls']=native['count']
+        elif current_phase:
+            raise FlowError('旧步骤须保留历史并重新 begin 以执行原生检查')
+    elif start.get('phase') and C.load(start['phase']['path']).get('v4') and current_phase:
+        raise FlowError('Use workflow.py begin in V4 projects')
+    if 'standalone_native' in start:
+        import native_dispatch as N
+        standalone=dict(start,v4=start['standalone_native'])
+        native=N.complete(standalone,outputs,current_phase,prior_native)
+        completed['native_receipt']=native
+        completed['use']['progress']['functions_run']=bool(native['count'])
+        if cap['repository'] in native['repositories']:
+            completed['use'].update(mode='native_in_host',adaptation=None)
+        elif mode=='native_in_host':raise FlowError('未执行指定仓库的原生程序')
     return completed
 
 def check(index, start, completion):
@@ -213,7 +249,7 @@ def check(index, start, completion):
         raise FlowError('Task/input identity changed')
     verify(completion['work_report'])
     for r in completion['outputs']: verify(r)
-    actual=finish(index,start,[r['path'] for r in completion['outputs']],completion['work_report']['path'],completion['use']['mode'],False)
+    actual=finish(index,start,[r['path'] for r in completion['outputs']],completion['work_report']['path'],completion['use']['mode'],False,completion.get('native_receipt'))
     if actual!=completion: raise FlowError('Completion receipt changed')
     return {'status':'eligible_for_handoff','step_id':start['id'],'capability':start['capability'],
         'outputs':completion['outputs'],'semantic_work_verified_by_tool':False}
@@ -235,8 +271,15 @@ def main(argv=None):
         if getattr(a,'out',None) and Path(a.out).exists(): raise FlowError('Receipt exists; check/resume it instead of overwriting')
         if a.op=='begin': r=begin(idx,a.capability,a.task,a.input,a.cache,a.source,a.allow_network,a.phase,a.profile,a.purpose,a.question_id,a.work_kind,a.experiment_id)
         elif a.op=='finish':
-            started=C.load(a.started);r=finish(idx,started,a.output,a.work_report,a.mode)
+            started=C.load(a.started)
+            if not started.get('standalone_native') and not started.get('v4'):raise FlowError('请先运行新版 begin')
+            r=finish(idx,started,a.output,a.work_report,a.mode)
         else:r=check(idx,C.load(a.started),C.load(a.finished))
+        if a.op=='begin':
+            import native_dispatch as N
+            standalone=dict(r,v4=dict(dir=str(Path(a.out).resolve().parent/('.native-'+r['id'])),cache=a.cache))
+            N.attach(standalone,a.allow_network)
+            r['standalone_native']=standalone['v4']
         if getattr(a,'out',None):
             persist(r,a.out,started if a.op=='finish' else None)
         shown=r

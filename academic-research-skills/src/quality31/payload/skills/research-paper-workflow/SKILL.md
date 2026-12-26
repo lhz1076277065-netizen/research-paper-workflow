@@ -1,22 +1,17 @@
 ---
 name: research-paper-workflow
-description: "自动科研总控：选题、实验与论文，必调来源、自主解阻和预算；维护不启动研究。"
+description: "自主选题、实验、论文、六席盲审、自动返修和投稿前核验。"
 metadata:
-  version: "3.5.6"
+  version: "4.5.6"
 ---
 
-# 固定问题到真实论文
+# AI 自主科研与返修
 
-按[研究约定](references/research-alignment.md)固定原问题并恢复必答状态；方法可改。[阶段控制](references/phase-control.md)首评后自主安排，局部直达。
+先读[无人值守](references/autonomy.md)。维护不启动科研。在单篇目录运行
+`python3 ~/.agents/skills/research-paper-workflow/scripts/workflow.py status`
 
-按[本地数据流程](references/local-data-workflow.md)：计划→必要数据落地→正式实验复算→绘图→写稿审查→润色；可先显式诊断。
+无题完整研究用 auto，自主查国际前沿、多题试验、按证据选一篇，优先补齐高价值方向。已有稿用隔离副本，先核实目标刊，六席独立盲审，自动补证、返修、复审。局部请求保持范围。
 
-沿[四段主线](references/research-quality.md)写清主要实验；可靠零/反向结果可成稿，未检验/失败不算答案。自主解阻；按[研究单元](references/autonomous-work.md)重排自定配额、合并复核；遵守真实预算和暂停。
+读[专业要求](references/role-v4.md)、[必调流程](references/mandatory-professional-flow.md)、[发现](references/discovery.md)和[引文与资格](references/publication-check.md)。专业步骤 begin 读源实施，要求 run 则执行复算，finish/check 后移交。needs_revision 继续修复，禁止 host_fallback。外部操作只按授权。
 
-先[必调流程](references/mandatory-professional-flow.md)：begin选14库入口，读源实施，finish/check移交；禁host_fallback，缺入口换库内匹配实现。
-
-computational-autonomous：executor=Agent，自主选择方法，改造或新写代码，保存实际证据；research_model是研究对象。
-
-获取前[容量与访问](references/data-acquisition.md)：累计下载和项目占用各最多200 GB；登录/免费条款/token沿用授权自主处理。
-
-按需读[协议](references/protocol.md)；局部无预算时脚本是可选工具，不作为日常前置。
+computational-autonomous 的 executor 是 Agent，research_model 是研究对象。自主选择方法，改造或新写代码，保存实际证据。沿用预算和两项 200 GB 上限。仅局部无预算计时脚本是可选工具，不作为日常前置。
