@@ -34,7 +34,7 @@ def start(root,goal='从零自主开展一项研究，完成一篇有发表价�
             state=P.load(path)
         else:
             state=dict(goal=goal,created=I.time.time(),day=datetime.date.today().isoformat(),
-                       stage='frontier',history=[],branches=[],version='4.5.6',status='active',interventions=0)
+                       stage='frontier',history=[],branches=[],version='4.6.1',status='active',interventions=0)
             P.save(path,state)
         I.require(state['status']=='active','项目被暂停或已收束')
     return I.child(root/'frontier',frontier_prompt(state['day'],state['goal']),seconds,stop=lambda:(root/'PAUSE').exists())

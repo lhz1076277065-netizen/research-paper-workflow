@@ -1,4 +1,4 @@
-# Install and verify 4.5.6
+# Install and verify 4.6.1
 
 Use macOS or Linux. On Windows use WSL and run Codex as the same Linux user. Native Windows lacks the POSIX file locks used here. Installation requires Python 3.11+. Use Python 3.12 and Poppler for the complete research environment.
 
@@ -7,19 +7,16 @@ Use macOS or Linux. On Windows use WSL and run Codex as the same Linux user. Nat
 
 ## Install
 
-Download the one-click ZIP and SHA256SUMS.txt from [v4.5.6](https://github.com/lhz1076277065-netizen/research-paper-workflow/releases/tag/v4.5.6). Run the first command in the download folder and proceed only on success. Linux users can substitute sha256sum for shasum -a 256.
+Clone once, then run the installer from the checkout. Skip the first two commands if already in the new source tree.
 
 ```sh
-grep 'one-click.zip$' SHA256SUMS.txt | shasum -a 256 -c -
-unzip academic-research-skills-v4.5.6-one-click.zip
-cd academic-research-skills-v4.5.6
+git clone https://github.com/lhz1076277065-netizen/research-paper-workflow.git
+cd research-paper-workflow
 sh install.command
 sh install.command --check
 ```
 
-Alternatively run `git clone --branch v4.5.6 --depth 1 https://github.com/lhz1076277065-netizen/research-paper-workflow.git` and run the two install commands in the checkout. On macOS you can open install.command after reviewing it. Keep system protections enabled. Run as your regular user.
-
-Expect `4.5.6 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
+Expect `4.6.1 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
 
 ## Prepare and use
 

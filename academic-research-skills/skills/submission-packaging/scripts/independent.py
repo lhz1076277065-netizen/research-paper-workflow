@@ -39,6 +39,8 @@ def child(folder, prompt, timeout=3600, stop=None, readonly=False):
             require(result['prompt']==ident and sha(result['report'])==result['digest'],'旧会话或报告有变更，保留原件另开版本')
             return result
         require(not stop or not stop(),'任务暂停，禁止新会话')
+        if (folder.parent/'snapshot.json').is_file():
+            require(not any(logs.glob('*/process.json')),'本席已有运行记录，保留断点，禁止自动重复调用')
         cmd=shutil.which('codex')
         require(cmd,'需要已登录的 Codex CLI')
         attempt=logs/uuid.uuid4().hex

@@ -2,7 +2,7 @@
 name: journal-intelligence
 description: "依据稿件范围和期刊现行要求匹配选刊与文章类型。"
 metadata:
-  version: "4.5.6"
+  version: "4.6.1"
 ---
 
 # 标杆学习与投稿期刊匹配

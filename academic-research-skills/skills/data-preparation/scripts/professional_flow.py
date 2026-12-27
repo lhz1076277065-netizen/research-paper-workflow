@@ -203,6 +203,9 @@ def finish(index, start, outputs, report, mode, current_phase=True, prior_native
     if start.get('v4'):
         import workflow
         import scientific_story
+        import science46
+        science=science46.check(start,outputs,work)
+        if science is not None:completed['science']=science
         story=scientific_story.inspect(start,outputs,work)
         if story:
             completed['story']=story

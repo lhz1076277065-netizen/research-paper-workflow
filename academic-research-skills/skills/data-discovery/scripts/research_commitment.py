@@ -16,7 +16,7 @@ import sys
 import uuid
 import artifact_io as A
 
-VERSION = '4.5.6'
+VERSION = '4.6.1'
 SCIENCE = ('objects','relationship','scope','completion_criteria','questions')
 ANSWER_STATES = {'unanswered','answered','inconclusive'}
 EXECUTION_STATES = {'not_run','working','completed','failed'}
@@ -417,13 +417,16 @@ def _location(root,manuscript,location,kind):
     quote=_text(location.get('quote'),kind+' exact manuscript quote')
     content=A.output_text(Path(root)/manuscript['path'])
     if content is None or quote not in content:raise CommitmentError('Manuscript location quote is missing or changed: '+kind)
-    headings=list(re.finditer(r'(?m)^(#{1,6})\s+(.+?)\s*$',content))
-    patterns={'methods':r'method|方法','results':r'result|结果','conclusion':r'conclu|结论|discussion|讨论'}
+    from science46 import section_role
+    headings=list(re.finditer(r'(?m)^(#{1,6})[ \t]+([^\r\n]+?)[ \t]*$',content))
     wanted=location.get('section')
     valid=False
     for i,h in enumerate(headings):
         title=h.group(2);level=len(h.group(1))
-        if (title!=wanted if wanted is not None else not re.search(patterns[kind],title,re.I)):continue
+        match=section_role(title)
+        if wanted is None:
+            if kind not in match:continue
+        elif title!=wanted or (match and kind not in match):continue
         # A named section supplies the declared scientific role; professional
         # review judges it. Nested sample/estimation headings remain in Methods.
         end=next((later.start() for later in headings[i+1:] if len(later.group(1))<=level),len(content))

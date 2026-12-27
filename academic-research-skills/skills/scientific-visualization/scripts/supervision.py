@@ -4,6 +4,7 @@ from pathlib import Path
 import phase_control as P
 import independent as I
 import panel
+import review46 as R
 import source_audit as A
 
 def read_trace(path):
@@ -30,23 +31,29 @@ def trace_status(root,role,expected=None):
     events=read_trace(path)
     threads={e.get('thread_id') for e in events if e.get('type')=='thread.started'}
     completed=[e['item'] for e in events if e.get('type')=='item.completed' and isinstance(e.get('item'),dict)]
-    cmds=[e for e in completed if e.get('type')=='command_execution' and e.get('exit_code')==0]
-    def which(pattern):
-        return [c.get('id') for c in cmds if re.search(pattern,c.get('command',''),re.I)]
+    all_commands=[(n,e['item']) for n,e in enumerate(events,1) if e.get('type')=='item.completed'
+                  and isinstance(e.get('item'),dict) and e['item'].get('type')=='command_execution']
+    cmds=[c for _,c in all_commands if c.get('exit_code')==0]
     state='started_unconfirmed'
     if has_receipt:
         I.require(threads=={r['thread']} and events and events[-1]['type']=='turn.completed','没有真实完成事件')
-        I.require(any(x.get('type')=='agent_message' and x.get('text','').strip()==Path(r['report']).read_text().strip() for x in completed),'最后答复与会话不符')
+        messages=[x.get('text','').strip() for x in completed if x.get('type')=='agent_message']
+        I.require(messages and messages[-1]==Path(r['report']).read_text().strip(),'最后答复与会话不符')
         state='completed'
     elif events and events[-1]['type']=='turn.failed':state='failed'
     elif events and events[-1]['type']=='turn.completed':state='awaiting_receipt'
     elif events and events[-1].get('type')=='error' and 'reconnect' in str(events[-1].get('message')).lower():state='reconnecting'
-    guide=which('academic-research-source-cache|SKILL[.]md')
-    manuscript=which('paper[.](txt|docx|pdf|md)|input/|cd input')
+    evidence=R.read_evidence(root,role,r if has_receipt else None,all_commands)
+    guide=[x['id'] for x in evidence['guide']]
+    manuscript=[x['id'] for x in evidence['paper']]
     if expected:
         I.require(state=='completed' and threads=={expected['thread']},'会话未完成')
     return dict(state=state,threads=sorted(threads),commands=len(cmds),guide_commands=guide,
-                input_commands=manuscript,web_events=sum(e.get('type')=='web_search' for e in completed),
+                input_commands=manuscript,read_evidence=evidence,
+                recalculation_evidence=evidence['recalculation'],
+                nonzero_commands=[dict(id=c.get('id'),exit_code=c.get('exit_code'),log_line=n)
+                                  for n,c in all_commands if c.get('exit_code')!=0],
+                web_events=sum(e.get('type')=='web_search' for e in completed),
                 last_event=events[-1].get('type') if events else None,inspection_required=state=='completed' and (not guide or not manuscript))
 
 def paired_text(src):
@@ -81,6 +88,7 @@ def audit_panel(root,src=None,final=None):
     lineage=root/'review-lineage.json'
     if sealed.exists() and not f.get('first_round'):
         if not f.get('assignments_sha256'):problems.append('历史复审缺少任务摘要，需另核问题清单')
+        if not lineage.exists():problems.append('未绑定前轮，无法继承审稿结论')
         if lineage.exists():
             try:
                 panel.review_chain(root)
@@ -90,9 +98,17 @@ def audit_panel(root,src=None,final=None):
     pair=paired_text(src)
     if pair=='different':problems.append('文本与 Word 不同，需核对差异范围')
     frozen=P.load(root/'snapshot.json') if (root/'snapshot.json').exists() else {}
-    if final and I.sha(final) not in {v for k,v in frozen.items() if k.startswith('paper.')}:
+    if final and I.sha(final)!=frozen.get('paper'+Path(final).suffix.lower()):
         problems.append('终稿与受审稿不同，请关联修订差异及针对性复审')
-    return dict(expected_seats=len(roles),snapshot=frozen.get('paper.docx'),text_match=pair,first_round=f.get('first_round'),
+    conditions=[]
+    if f:
+        try:
+            conditions=[x for x in R.tasks(f['seats']) if x['mandatory']]
+        except (ValueError,OSError,KeyError) as err:
+            problems.append('无法解析意见 '+str(err))
+    return dict(conditions=conditions,unassigned=sorted(set(panel.SEATS)-set(roles)),
+                round_clear=bool(f and all(v['verdict']=='PASS' for v in f['seats'].values())),
+                expected_seats=len(roles),snapshot=frozen.get('paper.docx'),text_match=pair,first_round=f.get('first_round'),
                 roles=seats,completed=sum(x['state']=='completed' for x in seats.values()),
                 unique_threads=len(set(ids)),problems=problems,verdicts={k:v['verdict'] for k,v in f.get('seats',{}).items()},
                 publication_authorized=False)

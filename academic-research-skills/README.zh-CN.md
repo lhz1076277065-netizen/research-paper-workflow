@@ -1,3 +1,3 @@
-# Academic Research Skills 4.5.6
+# Academic Research Skills 4.6.1
 
 [中文安装指南](../installation/README.zh-CN.md) · [English installation](../installation/README.md) · [Overview](../README.md)

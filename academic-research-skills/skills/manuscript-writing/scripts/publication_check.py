@@ -3,6 +3,7 @@ from pathlib import Path
 import json,re,datetime
 from urllib.parse import urlsplit
 import source_audit as A
+import citation46 as Q
 import professional_flow as F
 import capabilities as C
 import scientific_story as Story
@@ -31,7 +32,7 @@ def prepare(start,a,template):
     k=start['capability']
     if k not in (CITE,REVIEW,PACKAGE,JOURNAL) or a.excerpt:return {}
     d=Path(start['v4']['dir'])
-    spec={'guide':F.ref(GUIDE),'offline':bool(a.offline)}
+    spec={'verification':'4.6','guide':F.ref(GUIDE),'offline':bool(a.offline)}
     if k!=JOURNAL:
         paper=choose(start,a)
         if not paper and k==REVIEW:return {}
@@ -56,6 +57,7 @@ def prepare(start,a,template):
         spec['rules_file']=str(d/'venue-live.json')
         template['venue']=dict(journal='',article_type='',section='',collection='',route='',scope_fit='',eligibility='',
                                rules=[],form=None,author_evidence=[],deadline='',verdict='unverified')
+        template['venue']['policy_checks']={key:dict(status='unknown',rule=None,excerpt='',basis='') for key in Q.VENUE}
     if k==PACKAGE:
         template['citation_receipt']=''
         template['panel_root']=''
@@ -120,6 +122,17 @@ def lookup(start):
                  candidate_flags=[A.differences(r,c) for c in options],identity='unverified',
                  selected=None,metadata={},identity_note='',proof=[],claims=[
                      dict(**q,status='unverified',reason='',evidence=[]) for q in r['claims']])
+        if spec.get('verification')=='4.6':
+            row['edition_check']=dict(status='unverified',source_id='',reason='',record=None)
+            if not spec['offline']:
+                live=folder/f"{r['id']:03}.edition.json"
+                if not live.exists():F.save_new(live,dict(raw=r['raw'],result=Q.metadata_status(r)))
+                snapshot=C.load(live)
+                need(snapshot['raw']==r['raw'],'撤更记录与当前文献不一致')
+                row['live_metadata']=snapshot['result']
+                row['edition_receipt']=F.ref(live)
+            for claim in row['claims']:
+                claim.update(comparison=Q.template(),support_anchor='')
         rows.append(row)
     gaps=A.coverage(A.extract(paper['path'])) if refs else {}
     extra=[]
@@ -246,7 +259,16 @@ def check_ledger(start,work):
         need(any(x.get('http')=='200' for x in item['attempts']) and item.get('metadata') and
              item['metadata']['doi'].casefold()==item['doi'].casefold() and item['evidence'],'附录缺原件、版本或来源')
         for e in item['evidence']:evidence(e)
-    return dict(paper=paper,ledger=F.ref(spec['ledger']),count=len(rows),blocked=blocked,gaps=gaps,
+    additional={}
+    if spec.get('verification')=='4.6':
+        for x in rows:
+            if not spec['offline']:
+                live=Path(spec['cache'])/f"{x['id']:03}.edition.json"
+                need(x.get('edition_receipt')==F.ref(live) and C.load(live)==dict(raw=x['raw'],result=x.get('live_metadata')),'撤更回执缺失或改变')
+        review=Q.evaluate(rows,evidence)
+        blocked=sorted(set(blocked)|{i['id'] for i in review})
+        additional=dict(verification='4.6',semantic_gaps=review)
+    return dict(paper=paper,ledger=F.ref(spec['ledger']),count=len(rows),blocked=blocked,gaps=gaps,**additional,
                 clear=bool(rows) and not gaps and not blocked and not spec['offline'])
 
 def venue(v,submit):
@@ -290,6 +312,9 @@ def verify(start,work):
     v=work['venue']
     ok=venue(v,k==PACKAGE)
     if ok:
+        if spec.get('verification')=='4.6':
+            gaps=Q.venue_gaps(v)
+            need(not gaps,'官网核验未覆盖本次栏目、费用、AI 或资格要求 '+str(gaps))
         need(not spec['offline'],'离线审查不能签发栏目通过')
         need('.' in v.get('publisher_domain','') and all(urlsplit(r['url']).hostname==v['publisher_domain'] or
              urlsplit(r['url']).hostname.endswith('.'+v['publisher_domain']) for r in v['rules']),'核对出版社官方域名')
@@ -300,7 +325,7 @@ def verify(start,work):
         need(work.get('panel_root'),'缺少终稿六席独立审查')
         panel.verify_submission(Path(work['panel_root']),Path(spec['paper']['path']))
         target=C.load(Path(work['panel_root'])/'editor/input/venue.json')
-        need(target['journal']==v['journal'] and target['type']==v['article_type'],'换刊或稿型变化需重审')
+        need(Q.same_target(target,v,spec.get('verification')=='4.6'),'期刊、稿型、栏目或特刊路径有变或缺证，需重审')
         need(v.get('ai_policy')=='compliant' and v.get('ai_evidence'),'AI 使用适格性未核查')
         evidence(v['ai_evidence'])
         ref=work.get('citation_receipt')
@@ -313,7 +338,10 @@ def verify(start,work):
         result=fin['publication']
         need(result['clear'] and result['paper']['sha256']==spec['paper']['sha256'],'终稿版本或引用核验不符')
         F.verify(result['paper'])
+        F.verify(result['ledger'])
         rows=C.load(result['ledger']['path'])['rows']
+        if spec.get('verification')=='4.6':
+            need(result.get('verification')=='4.6' and not Q.evaluate(rows,evidence),'缺当前版本的语义、撤更或引文依据')
         need(not excerpt_conflicts(rows),'存在以局部摘录充当全文的记录，需重新核对')
         need(not repeated_support(rows),'不同论断需分开核对证据')
         for row in rows:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Project entry point. The phase file owns both stage state and the V4 graph."""
 import argparse
+import control46
 import hashlib
 import scientific_story as Story
 import publication_check as Publication
@@ -86,10 +87,18 @@ def hook(root):
 def init(root,a):
     require(not (root/META/'project.json').is_symlink(),'项目指针不能为链接')
     require(root not in (Path.home(),Path('/')) and root.is_dir(),'请指定单篇论文目录')
+    parent_ref=None
+    if getattr(a,'parent_project',None):
+        parent=locate(Path(a.parent_project).resolve())
+        require(parent and not root.is_relative_to(parent) and not parent.is_relative_to(root),'独立核验须使用不同持久目录')
+        meta=parent/META/'project.json'
+        parent_ref=dict(id=C.load(meta)['id'],project=F.ref(meta))
     prior=locate(root)
     if prior and prior!=root:
+        route=control46.resume_info(prior,a.steps)
+        if getattr(a,'resume_existing',False):return route
         suggestion=Path.home()/'Documents/工作成果/02 学术科研'/(root.name+'-流程-'+hashlib.sha256(str(root).encode()).hexdigest()[:8])
-        raise ValueError('检测到上级项目 '+str(prior)+'。同一研究请在原项目续作。独立修订副本请将 --root 指向持久目录 '+str(suggestion)+'，不要在系统临时目录保存回执。')
+        raise ValueError('检测到上级项目 '+str(prior)+'。续作指引 '+json.dumps(route,ensure_ascii=False)+'。独立修订副本请将 --root 指向持久目录 '+str(suggestion)+'，不要在系统临时目录保存回执。')
     require(not prior,'已有项目，请 status 续作')
     folder=root/META
     require(not folder.is_symlink(),'项目目录不能是链接')
@@ -110,7 +119,8 @@ def init(root,a):
                 state=P.init('full' if a.full else 'focused',a.goal or '',autonomous_plan=True,
                              workflow='local-data' if a.local_data else 'general',alignment=a.full)
             g['legacy']=[x['step_id'] for x in state.get('professional_pending',[]) if x['status']!='cancelled']
-            state.update(v4=g,workflow_version='4.5.6')
+            state.update(v4=g,workflow_version='4.6.1')
+            if parent_ref:state['parent_project']=parent_ref
             name=hook(root)
             P.save(path,state)
             P.save(folder/'project.json',dict(id=state['id'],phase=str(path.relative_to(root)),instructions=name))
@@ -134,7 +144,10 @@ def verify_skill(ref):
     if hashlib.sha256(body).hexdigest()==ref['sha256']:
         return
     # Accept only an exact prior release hash with identical entry content.
-    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6']
+    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1']
+    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49':
+        # Preserve the archived technical check only. No 4.6 acceptance is inferred.
+        return
     current=f'version: "{releases[-1]}"'.encode()
     for release in releases[:-1]:
         old=body.replace(current,f'version: "{release}"'.encode(),1)
@@ -233,7 +246,9 @@ def status(path,state):
         active=['repairs']
     if allowed:
         active.extend('repair:'+item['role'] for item in queue if 'repair:'+item['role'] not in active)
-    return dict(repairs=queue,phase=str(path),goal=state['objective'],stage=state['stage'],status=state['status'],
+    return dict(progress=control46.state_summary(state),verification=str(BASE/'references/verification46.md'),
+                project_link=state.get('parent_project'),acceptance='交付请运行 deliver，步骤完成不代表可投',
+                repairs=queue,phase=str(path),goal=state['objective'],stage=state['stage'],status=state['status'],
                 guard=P.guard(state),controller=str(skill('research-paper-workflow')),
                 steps=rows,next=active if allowed or active==['repairs'] else [],stage_receipts=pairs,
                 instruction=state['latest_instruction'],deadline=state['project_deadline'],
@@ -301,7 +316,10 @@ def start_step(root,path,state,t,a):
                   actions=[dict(item=i,source_file=entry['entry'],source_excerpt='',applied='',output='',output_excerpt='') for i in RULES[k]])
     if story:
         template['story']=Story.template(k,a.excerpt)
+    import science46
+    science46.attach_template(start,template,force=getattr(a,'science',False))
     hints=Discovery.create(start,template)
+    hints['verification']=str(BASE/'references/verification46.md')
     hints.update(Publication.prepare(start,a,template))
     import native_dispatch as N
     hints['upstream']=N.attach(start,a.network)
@@ -318,6 +336,9 @@ def validate_profile(log):
             len(result['columns'])==result['column_count'],'原生表格画像不完整')
 
 def native_profiles(path,start,attempt):
+    import native_dispatch as N
+    prior=N.profile_records(start)
+    if prior is not None:return prior
     records=[]
     for i,job in enumerate(start['v4'].get('native',[])):
         F.verify(job['tool'])
@@ -391,6 +412,22 @@ def inspect_lock(path):
         yield
 
 def main(a):
+    if a.op=='review-status':
+        import review_status
+        require(a.manifest,'provide a local manifest')
+        spec=C.load(a.manifest)
+        require(isinstance(spec,dict) and spec,'empty review manifest')
+        return review_status.inspect(spec)
+    if a.op=='deliver':
+        import delivery46
+        return delivery46.cli(a)
+    if a.op=='sequence':
+        require(a.manifest and a.destination,'必需 --manifest 和新建 --destination')
+        return control46.run_sequence(a.manifest,a.destination,Path(__file__).resolve())
+    if a.op=='support-anchors':
+        import citation46
+        require(a.manifest,'提供 --manifest references.json')
+        return citation46.anchors(C.load(a.manifest))
     if a.op=='native-prepare':
         import native_dispatch as N
         return N.prepare(a.cache or CACHE,a.network)
@@ -401,7 +438,7 @@ def main(a):
         require(role=='paper-audit' or role in RULES,'未知专业步骤')
         dest=Path(a.destination).resolve()
         cache=a.cache or CACHE
-        r=N.dispatch(role,a.input,dest,cache,network=a.network) if a.op=='native-run' else F.ref(dest/'native.json')
+        r=N.dispatch(role,a.input,dest,cache,network=a.network,reuse=F.ref(a.reuse_native) if getattr(a,"reuse_native",None) else None) if a.op=='native-run' else F.ref(dest/'native.json')
         report=N.verify(r,role,a.input,cache=cache)
         require(report['calls'],'没有适用的原生任务，不能计为实际执行')
         return dict(receipt=r,**report)
@@ -439,6 +476,8 @@ def main(a):
         else:F.save_new(marker,mapping)
         result=panel.review(Path(a.snapshot),root,parallel=a.parallel,target=target)
         panel.review_chain(root)
+        import review46
+        result['review_status']=review46.summarize(list(reversed(chain['rounds']))+[root],Path(a.snapshot)/'paper.docx')
         return result
     if a.op=='panel':
         import panel
@@ -464,7 +503,7 @@ def main(a):
             state=P.load(phase)
             queue=repair.tasks(state)
             log=root/META/('repair-'+uuid.uuid4().hex+'.json')
-            P.save(log,dict(version='4.5.6',phase=state['id'],queue=queue))
+            P.save(log,dict(version='4.6.1',phase=state['id'],queue=queue))
             if queue and state['status']=='active' and state.get('budget_authority')=='agent' and set(P.guard(state)['reasons'])=={'stage_reassessment_required'}:
                 P.reassess(state,str(log),str(root),queue[0]['action'],minutes=45)
                 P.save(phase,state)
@@ -552,6 +591,7 @@ def dispatch(a):
                 P.register_completion(state,start,folder/'finish.json')
                 F.save_new(folder/'finish.json',done)
                 result=dict(finished=str(folder/'finish.json'),purpose=start['purpose'],next='check')
+                if 'science' in done:result['science']=done['science']
                 if 'publication' in done:
                     result['publication']=done['publication']
                     if not done['publication']['clear']:
@@ -573,9 +613,14 @@ def dispatch(a):
 
 def parse(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('op',choices='native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
+    p.add_argument('op',choices='review-status deliver sequence support-anchors native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
     p.add_argument('step',nargs='?')
     p.add_argument('--root',default='.')
+    p.add_argument('--manifest')
+    p.add_argument('--science',action='store_true')
+    p.add_argument('--reuse-native')
+    p.add_argument('--parent-project')
+    p.add_argument('--resume-existing',action='store_true')
     p.add_argument('--phase-root')
     p.add_argument('--panel-root')
     p.add_argument('--assignments')
@@ -600,7 +645,12 @@ def parse(argv=None):
 
 if __name__=='__main__':
     try:
-        print(json.dumps(main(parse()),ensure_ascii=False,indent=2))
+        args=parse()
+        output=main(args)
+        print(json.dumps(output,ensure_ascii=False,indent=2))
+        if args.op=='supervise' and control46._result(output)!='recorded':sys.exit(2)
+        if args.op=='sequence' and output['status']!='completed':sys.exit(2)
+        if args.op=='deliver' and not output.get('readiness'):sys.exit(2)
     except (OSError,ValueError,KeyError,TypeError) as error:
         print(json.dumps(dict(blocked=str(error),next='status → 修复原因后续作'),ensure_ascii=False),file=sys.stderr)
         sys.exit(2)

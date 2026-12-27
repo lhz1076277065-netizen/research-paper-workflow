@@ -1,4 +1,4 @@
-# 4.5.6 安装、升级与验证
+# 4.6.1 安装、升级与验证
 
 ## 1. 准备
 
@@ -9,19 +9,16 @@
 
 ## 2. 下载和安装
 
-从 [v4.5.6](https://github.com/lhz1076277065-netizen/research-paper-workflow/releases/tag/v4.5.6) 下载一键 ZIP 和 SHA256SUMS.txt。在下载目录运行以下命令。Linux 可将 shasum -a 256 换为 sha256sum。
+首次安装先获取仓库并进入根目录。已有新版源码可跳过下载。
 
 ```sh
-grep 'one-click.zip$' SHA256SUMS.txt | shasum -a 256 -c -
-unzip academic-research-skills-v4.5.6-one-click.zip
-cd academic-research-skills-v4.5.6
+git clone https://github.com/lhz1076277065-netizen/research-paper-workflow.git
+cd research-paper-workflow
 sh install.command
 sh install.command --check
 ```
 
-确认校验成功后再解压。macOS 也可打开解压后的 install.command。若系统拦截，先核对校验值并检查脚本，再从终端运行。不要关闭系统安全功能。也可执行 `git clone --branch v4.5.6 --depth 1 https://github.com/lhz1076277065-netizen/research-paper-workflow.git`，进入仓库根目录执行同样的安装和校验命令。
-
-看到 `4.5.6 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
+看到 `4.6.1 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
 
 ## 3. 准备外部程序
 

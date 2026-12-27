@@ -5,6 +5,8 @@ import capabilities as C
 import professional_flow as F
 import source_audit as A
 import native_review as Review
+import native46 as V
+import tempfile
 HERE=Path(__file__).resolve().parent
 PINS=C.load(HERE.parent/'assets/native-pins.json')
 INDEX=C.load(C.index_path())
@@ -64,10 +66,20 @@ def numeric(path):
     return [k for k,v in cols.items() if len(v)>=4]
 
 def plan(role,paths):
+    paths=list(paths)
+    with tempfile.TemporaryDirectory() as tmp:
+        meta,views,invalid=V.inspect(paths,role,Path(tmp),role=='paper-audit' or role in DATA)
+        if invalid:raise ValueError(invalid[0]['reason'])
+        return _plan(role,paths,meta,views)
+
+def _plan(role,paths,meta=None,views=None):
+    # meta=None is the immutable v4.5 planning rule for historical receipts.
     jobs=[];all_roles=role=='paper-audit'
     def add(tool,*args):jobs.append(dict(tool=tool,path=str(p),args=list(args)))
     for p in dict.fromkeys(Path(v).resolve() for v in paths):
         suffix=p.suffix.lower()
+        if meta is not None and (p not in meta or meta[p]['purpose']=='source'):
+            continue
         if p.name=='panel-layout.json' and (all_roles or role in VIS):add('audit_panel_alignment')
         if p.name=='results_validation.md':
             add('results_validation_check')
@@ -83,12 +95,12 @@ def plan(role,paths):
             if all_roles or role in {'data-preparation','data-discovery'}:add('eda_analyzer')
             if all_roles or role=='scientific-visualization':add('profile_data')
             if all_roles or role in {'analysis-execution','robustness-reproducibility'}:
-                columns=numeric(p)
+                columns=numeric(views.get(p,p) if views is not None else p)
                 if columns:add('assumption_checks',*columns)
         if suffix in ('.txt','.md','.markdown','.docx') and (all_roles or role in PAPER|CITE):
             try:text=A.extract(p) if suffix=='.docx' else p.read_text(encoding='utf-8-sig')
             except (ValueError,UnicodeError):continue
-            if not text.strip() or (suffix=='.txt' and len(text)<80 and not all_roles):continue
+            if not text.strip() or (suffix=='.txt' and len(text)<80 and not all_roles and (meta is None or not V.SENSITIVE.search(p.stem))):continue
             if all_roles or role in PAPER:
                 add('lint_manuscript')
                 add('check_acronyms')
@@ -230,7 +242,13 @@ def evaluate(name,exitcode,d,review=True):
 def ref(p):
     import artifact_io
     return dict(path=str(p),sha256=artifact_io.digest(p))
-def run_one(job,d,cache):
+def run_one(job,d,cache,view=None):
+    p=Path(job['path'])
+    if view is None and p.suffix.lower() in V.TABLES:
+        with tempfile.TemporaryDirectory() as tmp:
+            m=V.purpose(p,'data-preparation')
+            supplied,_=V.table(p,Path(tmp)/('view'+p.suffix),m['declared'])
+            return run_one(job,d,cache,supplied)
     d.mkdir()
     name=job['tool'];p=Path(job['path'])
     cap,script,pin=resolve(name,cache)
@@ -240,41 +258,91 @@ def run_one(job,d,cache):
         src=script.parent/Path(item['path']).name
         need(C.blob(src.read_bytes())==item['blob'],'程序依赖发生变化 '+str(src))
         shutil.copyfile(src,code/src.name)
-    source=adapt(p,d,name)
+    source=adapt(view or p,d,name)
     cmd=command(name,code/script.name,source,d,job['args'])
     env=dict(PATH='/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin',HOME=str(d),MPLBACKEND='Agg',MPLCONFIGDIR=str(d.parent/'mpl'),LANG='en_US.UTF-8',OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1')
     meta=dict(job=job,repository=cap['repository'],commit=cap['commit'],upstream=pin['path'],blob=pin['blob'],input=F.ref(p),prepared=ref(source),script=ref(script),command=cmd,cwd=str(d),started_ns=time.time_ns())
     if str(PREVIEW) in cmd:meta['bridge']=ref(PREVIEW)
     if str(WORKER) in cmd:meta['worker']=ref(WORKER)
+    timeout=False
     with (d/'stdout.log').open('wb') as out,(d/'stderr.log').open('wb') as err:
         proc=subprocess.Popen(cmd,cwd=d,stdout=out,stderr=err,env=env,stdin=subprocess.DEVNULL)
         try:rc=proc.wait(timeout=120)
         except subprocess.TimeoutExpired:
-            proc.kill();proc.wait();rc=-1
+            proc.kill();proc.wait();rc=-1;timeout=True
     if name=='check_figure' and source.suffix=='.pdf':Review.inspect_pdf(source,d)
     status=evaluate(name,rc,d)
     meta['diagnostics']=Review.triage(name,d,status)
+    meta['outcome']=V.outcome(name,rc,status,timeout)
     meta.update(pid=proc.pid,ended_ns=time.time_ns(),exit=rc,status=status,
                 files=[ref(f) for f in sorted(d.rglob('*')) if f.is_file()])
     F.save_new(d/'process.json',meta)
     return meta
 
-def dispatch(role,paths,folder,cache=CACHE,step=None,network=False):
-    jobs=plan(role,paths)
-    need(network or not any(j['tool'] in ('source_worker','extract_metadata') for j in jobs),'公开元数据检索须显式启用 --network')
-    folder=Path(folder).resolve()
-    folder.mkdir(mode=0o700,parents=True,exist_ok=False)
-    inputs=[F.ref(p) for p in paths]
-    calls=[]
-    for i,j in enumerate(jobs):
+def _runtime():
+    exe=Path(ENV if ENV.is_file() else sys.executable).resolve()
+    return dict(V.runtime(),interpreter=ref(exe),dispatcher=ref(Path(__file__))['sha256'])
 
-        d=folder/f"{i+1:03}-{j['tool']}"
-        run=run_one(j,d,cache)
-        calls.append(dict(tool=j['tool'],repo=run['repository'],status=run['status'],diagnostics=run['diagnostics'],record=ref(d/'process.json')))
+def _reuse_origin(candidate,report,jobs,cache,views):
+    """Return only original, fully verified receipts for path-independent tabular jobs."""
+    if not candidate or not jobs or any(j['tool'] not in V.PURE for j in jobs):
+        return None
+    if any(x['purpose']!='table' for x in report['materials']):
+        return None
+    try:
+        F.verify(candidate)
+        prior=C.load(candidate['path'])
+        if prior.get('origin') or prior.get('status')!='executed' or prior.get('errors'):
+            return None
+        for k in ('policy','step','role','materials','runtime'):
+            if prior.get(k)!=report[k]:return None
+        if [x['sha256'] for x in prior['inputs']]!=[x['sha256'] for x in report['inputs']]:
+            return None
+        if len(prior['calls'])!=len(jobs) or len(prior['inputs'])!=len(report['materials']):
+            return None
+        # Validate the original in its own directory. Only the raw input path may be rebound.
+        mapping={new['path']:old for new,old in zip(report['inputs'],prior['inputs'])}
+        for i,(job,item) in enumerate(zip(jobs,prior['calls'])):
+            declared=mapping[job['path']]
+            if Path(declared['path']).suffix.lower()!=Path(job['path']).suffix.lower():return None
+            _verify_one(prior,Path(candidate['path']),cache,i,job,item,views,declared)
+    except (OSError,ValueError,KeyError,TypeError,IndexError):
+        return None
+    return prior
+
+def dispatch(role,paths,folder,cache=CACHE,step=None,network=False,reuse=None):
+    paths=list(paths)
+    inputs=[F.ref(p) for p in paths]
+    folder=Path(folder).resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        meta,views,invalid=V.inspect(paths,role,Path(tmp),role=='paper-audit' or role in DATA)
+        jobs=_plan(role,paths,meta,views)
+        need(network or not any(j['tool'] in ('source_worker','extract_metadata') for j in jobs),'公开元数据检索须显式启用 --network')
+        folder.mkdir(mode=0o700,parents=True,exist_ok=False)
+        report=dict(role=role,step=step,inputs=inputs,calls=[],policy=V.POLICY,materials=list(meta.values()),
+                    runtime=_runtime(),errors=list(invalid),claims_verified=False)
+        if invalid:
+            F.save_new(folder/'quarantine.json',invalid)
+        prior=_reuse_origin(reuse,report,jobs,cache,views) if not invalid else None
+        if prior:
+            report.update(origin=reuse,calls=prior['calls'],new_processes=0)
+        else:
+            for i,j in enumerate(jobs):
+                d=folder/f"{i+1:03}-{j['tool']}"
+                try:
+                    run=run_one(j,d,cache,views.get(Path(j['path'])))
+                except OSError as e:
+                    report['errors'].append(dict(path=j['path'],tool=j['tool'],reason=str(e),
+                                               action='inspect_runtime',retryable=False))
+                    continue
+                report['calls'].append(dict(tool=j['tool'],repo=run['repository'],status=run['status'],
+                       diagnostics=run['diagnostics'],outcome=run['outcome'],record=ref(d/'process.json')))
+            report['new_processes']=len(report['calls'])
+        if inputs!=[F.ref(p) for p in paths]:
+            report['errors'].append(dict(reason='运行中输入已改变，不能复用',action='freeze_input',retryable=False))
+    bad=report['errors'] or any(c['status']=='failed' for c in report['calls'])
+    report['status']='failed' if bad else ('executed' if report['calls'] else 'not_applicable')
     receipt=folder/'native.json'
-    report=dict(role=role,step=step,inputs=inputs,calls=calls,policy='native-first-4',
-                status=('failed' if any(c['status']=='failed' for c in calls) else 'executed') if calls else 'not_applicable',
-                claims_verified=False)
     F.save_new(receipt,report)
     return ref(receipt)
 
@@ -282,44 +350,98 @@ def verify(receipt,role,paths,step=None,cache=CACHE):
     F.verify(receipt)
     manifest=Path(receipt['path'])
     data=C.load(manifest)
-    jobs=plan(role,paths)
-    need(data['policy'] in ('native-first-1','native-first-2','native-first-3','native-first-4'),'未知原生规则')
+    paths=list(paths)
+    need(data['policy'] in ('native-first-1','native-first-2','native-first-3','native-first-4',V.POLICY),'未知原生规则')
     need(data['step']==step and data['role']==role and data['inputs']==[F.ref(p) for p in paths],'输入或步骤已改变')
-    need(len(jobs)==len(data['calls']) and data['status']==('executed' if jobs else 'not_applicable'),'计划缺失或运行失败 '+str(manifest))
-    for i,(job,item) in enumerate(zip(jobs,data['calls'])):
-        F.verify(item['record'])
-        d=manifest.parent/f"{i+1:03}-{job['tool']}"
-        need(Path(item['record']['path'])==d/'process.json','调用目录错配')
-        info=C.load(d/'process.json')
-        name=job['tool']
-        if data['policy']=='native-first-4':
-            need(info['diagnostics']==item['diagnostics']==Review.triage(name,d,info['status']),'诊断与日志不符')
-        cap,script,pin=resolve(name,cache)
-        need(info['job']==job and info['input']==F.ref(job['path']) and info['script']==ref(script),'工具或材料已变')
-        need(info['commit']==cap['commit'] and info['repository']==cap['repository']==item['repo'] and
-             info['upstream']==pin['path'] and info['blob']==pin['blob'] and item['tool']==name,'仓库身份错配')
-        need(info['pid']>0 and info['ended_ns']>=info['started_ns'] and info['cwd']==str(d),'缺进程记录')
-        for f in info['files']+[info['prepared']]:
-            need(Path(f['path']).resolve().is_relative_to(d) and ref(Path(f['path']))==f,'执行文件发生变化 '+f['path'])
-        need({Path(r['path']) for r in info['files']} >= {d/'stdout.log',d/'stderr.log',d/'program'/script.name},'缺调用日志')
-        need(C.blob((d/'program'/script.name).read_bytes())==pin['blob'],'实际执行程序非原版')
-        for dep in cap['required_files']:
-            rel=Path(dep['path'])
-            if rel.suffix=='.py' and rel.parent==Path(pin['path']).parent:
-                need(C.blob((d/'program'/rel.name).read_bytes())==dep['blob'],'程序依赖摘要不符')
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            supplied=adapt(Path(job['path']),Path(tmp),name,data['policy']=='native-first-1',data['policy'] in ('native-first-3','native-first-4'),data['policy']=='native-first-4')
-            for fn in ('review.json','scopes.json','manifest.json','running-digests.json'):
-                need((Path(tmp)/fn).exists()==(d/fn).exists(),'审阅辅助文件已变化')
-            for staged in Path(tmp).iterdir():
-                need(ref(d/staged.name)['sha256']==ref(staged)['sha256'],'运行材料与输入或单元格不一致')
-            need(info['prepared']==dict(path=str(d/supplied.name),sha256=ref(supplied)['sha256']),'运行材料与原始输入不匹配')
-        if str(WORKER) in info['command']:need(info.get('worker')==ref(WORKER),'函数桥接脚本已变')
-        cmd=command(name,d/'program'/script.name,Path(info['prepared']['path']),d,job['args'],data['policy']=='native-first-4')
-        if str(PREVIEW) in cmd:need(info.get('bridge')==ref(PREVIEW),'预览桥接程序变化')
-        need(info['command']==cmd and info['status']==item['status']==evaluate(name,info['exit'],d,data['policy'] in ('native-first-3','native-first-4'))!='failed','执行未通过 '+str(d))
+    with tempfile.TemporaryDirectory() as tmp:
+        views={}
+        if data['policy']==V.POLICY:
+            if data['errors']:raise ValueError('原生隔离或执行失败 '+str(data['errors'][0]['reason'])+' '+str(manifest))
+            meta,views,invalid=V.inspect(paths,role,Path(tmp),role=='paper-audit' or role in DATA)
+            need(not invalid and list(meta.values())==data['materials'],'用途、字段或运行材料被更改')
+            jobs=_plan(role,paths,meta,views)
+            need(data['new_processes']==(0 if data.get('origin') else len(data['calls'])),'计划缺失或实际新进程数不一致')
+        else:
+            jobs=_plan(role,paths)
+        need(len(jobs)==len(data['calls']) and data['status']==('executed' if jobs else 'not_applicable'),'计划缺失或运行失败 '+str(manifest))
+        if data.get('origin') and data['policy']==V.POLICY:
+            need(data['runtime']==_runtime(),'复用环境已变')
+            origin=_reuse_origin(data['origin'],data,jobs,cache,views)
+            need(origin and origin['calls']==data['calls'],'复用的执行文件、依赖或证据已变')
+            return data
+        for i,(job,item) in enumerate(zip(jobs,data['calls'])):
+            _verify_one(data,manifest,cache,i,job,item,views)
     return data
+
+def _verify_one(data,manifest,cache,i,job,item,views,original=None):
+    mode=data['policy']
+    recent=mode in ('native-first-4',V.POLICY)
+    reviewed=mode in ('native-first-3','native-first-4',V.POLICY)
+    F.verify(item['record'])
+    d=manifest.parent/f"{i+1:03}-{job['tool']}"
+    need(Path(item['record']['path'])==d/'process.json','调用目录错配')
+    info=C.load(d/'process.json')
+    name=job['tool']
+    if recent:
+        need(info['diagnostics']==item['diagnostics']==Review.triage(name,d,info['status']),'诊断与日志不符')
+    if mode==V.POLICY:
+        need(item['outcome']==info['outcome']==V.outcome(name,info['exit'],info['status']),'子进程结果不符')
+    cap,script,pin=resolve(name,cache)
+    src=original or F.ref(job['path'])
+    need(info['job']==dict(job,path=src['path']) and info['input']==src and info['script']==ref(script),'工具或材料已变')
+    need(info['commit']==cap['commit'] and info['repository']==cap['repository']==item['repo'] and
+         info['upstream']==pin['path'] and info['blob']==pin['blob'] and item['tool']==name,'仓库身份错配')
+    need(info['pid']>0 and info['ended_ns']>=info['started_ns'] and info['cwd']==str(d),'缺进程记录')
+    for f in info['files']+[info['prepared']]:
+        need(Path(f['path']).resolve().is_relative_to(d) and ref(Path(f['path']))==f,'执行文件发生变化 '+f['path'])
+    need({Path(r['path']) for r in info['files']} >= {d/'stdout.log',d/'stderr.log',d/'program'/script.name},'缺调用日志')
+    need(C.blob((d/'program'/script.name).read_bytes())==pin['blob'],'实际执行程序非原版')
+    for dep in cap['required_files']:
+        rel=Path(dep['path'])
+        if rel.suffix=='.py' and rel.parent==Path(pin['path']).parent:
+            need(C.blob((d/'program'/rel.name).read_bytes())==dep['blob'],'程序依赖摘要不符')
+    with tempfile.TemporaryDirectory() as tmp:
+        p=Path(job['path'])
+        supplied=adapt(views.get(p,p),Path(tmp),name,mode=='native-first-1',reviewed,recent)
+        for fn in ('review.json','scopes.json','manifest.json','running-digests.json'):
+            need((Path(tmp)/fn).exists()==(d/fn).exists(),'审阅辅助文件已变化')
+        for staged in Path(tmp).iterdir():
+            need(ref(d/staged.name)['sha256']==ref(staged)['sha256'],'运行材料与输入或单元格不一致')
+        need(info['prepared']==dict(path=str(d/supplied.name),sha256=ref(supplied)['sha256']),'运行材料与原始输入不匹配')
+    cmd=command(name,d/'program'/script.name,Path(info['prepared']['path']),d,job['args'],recent)
+    # Validate both copies before comparing command lines across equivalent installations.
+    for key,bridge in [('worker',WORKER),('bridge',PREVIEW)]:
+        if str(bridge) not in cmd:continue
+        original=info.get(key,{})
+        need(original.get('sha256')==ref(bridge)['sha256'],'桥接程序摘要已变')
+        recorded=Path(original['path'])
+        need(recorded.name==bridge.name and recorded.is_absolute() and not recorded.is_symlink()
+             and ref(recorded)==original,'原桥接脚本已变')
+        cmd[cmd.index(str(bridge))]=str(recorded)
+    need(info['command']==cmd and info['status']==item['status']==evaluate(name,info['exit'],d,reviewed)!='failed','执行未通过 '+str(d))
+
+def profile_records(start):
+    """A current V4.6 receipt already ran exactly this profile on the protected view."""
+    v=start['v4']
+    ref0=v.get('native_first')
+    if not ref0 or not v.get('native'):return None
+    F.verify(ref0)
+    if C.load(ref0['path']).get('policy')!=V.POLICY:return None
+    r=verify(ref0,start['capability'],[x['path'] for x in start['inputs']],start['id'],v['cache'])
+    done={}
+    for call in r['calls']:
+        if call['tool']!='tabular_profile':continue
+        execution=C.load(call['record']['path'])
+        done[execution['input']['path']]=execution
+    records=[]
+    for job in v['native']:
+        info=done.get(job['input']['path'])
+        need(info and info['input']==job['input'] and info['script']==job['tool'] and info['exit']==0,'执行时原生画像与计划或来源不一致')
+        result=F.ref(Path(info['cwd'])/'stdout.log')
+        import workflow
+        workflow.validate_profile(result['path'])
+        records.append(dict(job=job,command=info['command'],exit=0,result=result))
+    return records
 
 def attach(start,network=False):
     v=start['v4']
@@ -337,11 +459,15 @@ def complete(start,outputs,current,previous=None):
     paths=[r['path'] for r in start['inputs']]
     before=verify(v['native_first'],role,paths,start['id'],v['cache'])
     if not current:need(isinstance(previous,dict) and 'output' in previous,'缺完成时的原生执行记录')
-    after=dispatch(role,outputs,Path(v['dir'])/('upstream-output-'+uuid.uuid4().hex),v['cache'],start['id']) if current else previous['output']
+    after=dispatch(role,outputs,Path(v['dir'])/('upstream-output-'+uuid.uuid4().hex),v['cache'],start['id'],reuse=v['native_first']) if current else previous['output']
     result=verify(after,role,outputs,start['id'],v['cache'])
     calls=before['calls']+result['calls']
-    return dict(input=v['native_first'],output=after,count=len(calls),findings=sum(c['status']=='findings' for c in calls),
-                repositories=sorted(set(c['repo'] for c in calls)),scientific_validity_certified=False)
+    summary=dict(input=v['native_first'],output=after,count=len(calls),findings=sum(c['status']=='findings' for c in calls),
+                 repositories=sorted(set(c['repo'] for c in calls)),scientific_validity_certified=False)
+    if result['policy']==V.POLICY:
+        total=before.get('new_processes',len(before['calls']))+result['new_processes']
+        summary.update(new_processes=total,reused_checks=len(calls)-total)
+    return summary
 
 def boundary(folder,paths,step,previous=None):
     """No peer sees another review or these preflight reports."""
@@ -436,6 +562,7 @@ def panel_boundary(root,previous=None):
     if previous is None or 'title_check' in previous:titles=check_titles(stable)
     archives=check_supplements(stable)
     files=review_materials(stable)
+    typed=previous is None or C.load(previous['private_audit']['path'])['policy']==V.POLICY
     expected={}
     staged=[]
     for p in files:
@@ -443,6 +570,15 @@ def panel_boundary(root,previous=None):
         name=rel.as_posix()
         staged.append(stage/rel)
         expected[name]=p
+        if typed and p.suffix.lower() in V.TABLES|V.TEXTS:
+            label=name+'.native.json'
+            contracts=[side for side in (evidence/label,stable/label) if side.exists()]
+            need(len(contracts)<=1,'材料用途声明重复')
+            if contracts:
+                side=contracts[0]
+                need(not side.is_symlink() and side.is_file() and side.resolve().is_relative_to(root),'材料用途声明越界')
+                need(C.load(side).get('sha256')==ref(p)['sha256'],'字段声明不是本次材料')
+                expected[label]=side
         if p.suffix.lower() in ('.md','.txt','.docx'):
             side=evidence/(name+'.review.json')
             if side.is_file():
@@ -450,7 +586,7 @@ def panel_boundary(root,previous=None):
                 need(C.load(side)['sha256']==ref(p)['sha256'],'审阅说明不是本次稿件')
                 expected[name+'.review.json']=side
     if evidence.exists():
-        need(all(p.relative_to(evidence).as_posix() in expected and p.name.endswith('.review.json') for p in evidence.rglob('*') if p.is_file()),'孤立的审阅材料')
+        need(all(p.relative_to(evidence).as_posix() in expected and p.name.endswith(('.review.json','.native.json')) for p in evidence.rglob('*') if p.is_file()),'孤立的审阅材料')
     if not previous:
         stage.mkdir(mode=0o700,exist_ok=True)
         for name,p in expected.items():
