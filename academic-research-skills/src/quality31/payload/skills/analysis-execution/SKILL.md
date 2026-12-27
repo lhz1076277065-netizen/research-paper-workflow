@@ -2,7 +2,7 @@
 name: analysis-execution
 description: "实施科研分析、推导或计算，保存真实结果与失败。"
 metadata:
-  version: "4.6.1"
+  version: "4.6.2"
 ---
 
 # 计算研究与发现循环

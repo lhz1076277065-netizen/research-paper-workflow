@@ -14,16 +14,12 @@ ROLES={'analysis-execution','robustness-reproducibility',Story.WRITING,Story.REV
 GUIDE=Path(__file__).resolve().parents[1]/'references/discovery.md'
 TABLES={'.csv','.tsv','.json','.jsonl'}
 DOMAINS={
- 'geotechnical':(r'slope.stability|geotech|边坡|岩土|factor.of.safety',[
- '多求解器标签的来源、单位、等号和参考选择会不会改变分类？与可靠度或传统对照的目标量有何差异？',
- '按地质、荷载、分布和破坏机制检查域外迁移。物理约束或混合模型的接入、失效测试和教学用途有什么证据？',
- '临界区间的误放与额外复核各用什么分母？区分物理诊断、模型约束和独立现场验证。']),
- 'environment':(r'pm2[._]?5|pollut|air quality|emission|污染|排放|暴露',[
- '站点覆盖、缺测、季节与气象归一化如何影响空间或时间外推？',
- '浓度、暴露与归因不能混用。源清单变化与气象解释能否区分？']),
- 'education':(r'education|classroom|curricul|students?|教育|教学|学生',[
- '学习者、班级、学校哪个是独立单位？基线、流失、实施条件和量表可比性如何处理？',
- '短期态度是否等于长期行为？与跨地区教育实证研究的竞争解释怎样比较？']),
+ 'measurement':(r'measurement error|instrument bias|测量误差|仪器偏差',[
+ '测量方法、精度与参考标准是否可比？换用合理的参考依据后判断会改变吗？']),
+ 'spatiotemporal':(r'time series|spatial sampling|spatiotemporal|时间序列|空间抽样|时空依赖',[
+ '抽样覆盖、缺测与跨时空依赖如何影响比较和外推？']),
+ 'clustered':(r'cluster.randomi|nested sample|整群抽样|多层抽样|嵌套样本',[
+ '抽样、干预和推断的单位是否一致？组内依赖、失访和组间差异如何处理？']),
  'prediction':(r'surrogate|machine.learning|predicti|calibrat|预测|机器学习|校准',[
  '按真实独立单元分离训练、校准与外部测试，检查信息泄漏、漂移、类别不平衡和误判成本。',
  '对照最强适用基线，比较阈值、分组表现、校准与不确定性。']),
@@ -34,7 +30,6 @@ DOMAINS={
  'qualitative':(r'interview|ethnograph|qualitative|田野|访谈|质性',[
  '样本选择、研究者位置、反例和编码链是否支持解释？哪些情境不能迁移？']),
 }
-SOFTWARE=r'softwarex|software (?:paper|metadata|availability|package|toolkit)|open.source (?:\w+ ){0,2}(?:package|software|library)|软件论文|软件包|软件元数据|开源工具'
 FALLBACK=['根据研究对象核对最近邻方法或原始理论，给一个会推翻主要解释的条件及可观察证据。',
           '厘清材料来源、分析单位、选择机制与适用范围。写明具体领域和适用的专业标准。']
 
@@ -98,16 +93,21 @@ def setup(root,start,args):
     for p in paths:
         if p.suffix.lower() in {'.md','.txt','.tex','.docx','.pdf','.rst'}:
             try:
-                material.append(Story.read(p)[:50000])
+                if p.suffix.lower()=='.pdf':
+                    material.append(Story.read(p)[:50000])
+                elif p.stat().st_size<=32*1024**2:
+                    from source_audit import extract
+                    material.append(extract(p)[:50000])
             except (ValueError,KeyError,OSError):
                 pass
-    text=' '.join(material)[:200000]
-    matched={field:questions for field,(pattern,questions) in DOMAINS.items() if re.search(pattern,text,re.I)}
+    # A cited method, repository layout or software availability paragraph is not a study type.
+    body=[re.split(r'(?im)^\s*(?:#+\s*)?(?:references|bibliography|参考文献)\s*$',m,1)[0] for m in material]
+    text=' '.join(body)[:200000]
     profile=research_router.route(C.load(args.profile)) if args.profile else {}
-    for item in profile.get('profiles',[]):
-        matched[item['id']]=item['obligations']
-    software=bool(args.repository or args.software or re.search(SOFTWARE,text,re.I) or
-                  'methods-software' in matched or (repo and (repo/'src').is_dir() and (repo/'tests').is_dir()))
+    matched={item['id']:item['obligations'] for item in profile.get('profiles',[])}
+    if not matched:
+        matched={field:questions for field,(pattern,questions) in DOMAINS.items() if re.search(pattern,text,re.I)}
+    software=bool(args.software or 'methods-software' in matched)
     if software:
         matched['software']=['从固定版本重跑至少一个核心流程，独立复算数字，核对图表、依赖、失败样例与归档。']
     urls=list(dict.fromkeys(re.findall(r'https?://(?:github\.com/[\w.-]+/[\w.-]+|doi\.org/10\.5281/zenodo\.\d+)',text)))
@@ -121,7 +121,7 @@ def setup(root,start,args):
             if p.is_symlink() or not p.resolve().is_relative_to(repo) or p.stat().st_size>512000:
                 continue
             raw=p.read_text(errors='replace')
-            matches=re.findall(r'(?:lower_bound\w*|y_true|published_fs|reference|prediction)[\x27"\] )]*(?:>=|<=|<|>)\s*(-?\d+(?:\.\d+)?)',raw)
+            matches=re.findall(r'(?:y_true|y_pred|reference|prediction)[\x27"\] )]*(?:>=|<=|<|>)\s*(-?\d+(?:\.\d+)?)',raw)
             if matches:
                 methods.append(F.ref(p))
                 if not args.cutoff:

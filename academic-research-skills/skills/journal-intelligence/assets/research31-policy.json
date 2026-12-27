@@ -2,7 +2,7 @@
   "schema_version": "research31-policy-1",
   "version": "3.5.5",
   "host_scope": "current_host",
-  "external_skill_scope": "user_designated_repositories",
+  "external_skill_scope": "designated_first_then_verified_extension_unless_restricted",
   "native_subagents": "optional_same_host",
   "research_default": "publication_research",
   "external_assistant_discovery": false,

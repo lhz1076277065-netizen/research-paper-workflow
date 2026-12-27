@@ -82,7 +82,9 @@ class Review46(unittest.TestCase):
         target={'editor':[task]}
         good=dict(editor=dict(state='completed',inspection_required=False))
         pending=R.update_ledger(book,dict(editor=new),target,manifest,3,good)
-        self.assertEqual([x['issue'] for x in pending],['【一般】 另有新问题'])
+        self.assertEqual([x['issue'] for x in pending],[issue['issue'],'【一般】 另有新问题'])
+        self.assertEqual(issue['status'],'awaiting_author')
+        self.assertNotIn(issue,R.actionable(pending))
         self.assertEqual(issue['closed_by']['thread'],new['thread'])
         pending=R.update_ledger(book,dict(field=self.seat('PASS')),{}, {'paper.txt':'new'},4)
         self.assertIn(issue,pending)

@@ -140,14 +140,11 @@ class Autonomous(unittest.TestCase):
             panel.review(self.src,self.root)
         (self.root/'editor.md').write_text('replaced')
         with self.assertRaises(ValueError):panel.sealed(self.root,self.src)
-    def test_frozen_followup_cannot_change(self):
-        with patch.object(I,'child',side_effect=self.fake):
-            panel.review(self.src,self.root,target={'editor':['original']})
-            with self.assertRaisesRegex(ValueError,'复审问题'):
-                panel.review(self.src,self.root,target={'editor':['different']})
-            self.assertEqual(P.load(self.root/'editor/followup.json'),['original'])
-            P.save(self.root/'editor/followup.json',['different'])
-            with self.assertRaises(ValueError):panel.sealed(self.root,self.src,['editor'])
+    def test_orphan_followup_fails_before_dispatch(self):
+        with patch.object(I,'child') as child:
+            with self.assertRaisesRegex(ValueError,'前轮'):
+                panel.review(self.src,self.root,target={'editor':['original']})
+            child.assert_not_called()
     def test_empty_target_never_starts_full_panel(self):
         with patch.object(I,'child',side_effect=self.fake) as child:
             with self.assertRaises(ValueError):panel.review(self.src,self.root,target={})

@@ -2,30 +2,20 @@
 name: research-paper-workflow
 description: "论文选题、数据实验、写作、核引、独立盲审、返修和交付验收。维护排错不启动新研究。"
 metadata:
-  version: "4.6.1"
+  version: "4.6.2"
 ---
 
 # AI 自主科研与返修
 
-## 查询进度默认只读
+## 先判断任务范围
 
-只问完成度、是否能投、历史意见或稿件清单时，直接读取文件或运行 `python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py review-status --manifest 清单.json`。不启动主控、子任务、审稿、复算、网络或后台监视。禁止复用旧版通过票。按 [只读核查](references/review-status.md) 输出每篇的科学问题、仅需作者确认事项、其他材料缺口和复审范围。不要把限制条件全部当成待补实验。
+- 维护、安装或测试只处理工具。查进度、可投性、稿件清单或历史意见时，只读现有证据，按[只读核查](references/review-status.md)运行 `review-status` 或直接查原始记录。在此结束，不初始化研究，不派审、不联网、不运行交付或监视。
+- 局部任务只做指定范围。独立审稿席只执行本席任务，不启动总控或其他会话。暂停、禁止派发或仅要求报告时，不恢复后台任务。
+- 有明确研究请求时，在单篇目录执行 `python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py status`，先识别已有项目、稿件版本及预算。已有项目沿原目录续作，独立研究分目录。无题且获授权开展完整研究时才使用 `auto`。保留用户给定的问题、材料、期刊和限制。
 
-## 审稿额度与停止条件（4.6.1）
+## 执行与验收
 
-每篇最多一次六席盲审、两轮定向复审。所有轮次在同一论文项目中管理，独立论文分目录。不得换名、换目录、换主控或直接调用其他模型绕过额度。跨会话委派仅由原主控推进一篇，发送方核对接收后结束，不持续轮询。用户要求节省额度或收尾时立即停止追加任务。
-
-审前先核实作者资格、人工核验、伦理及权限，单列未决条件。对纯作者事项不启动返修或复审，对混合问题仅修可验证部分。只派有实质变化且有证据的原问题席位。无新证据、重复命题、预算用尽或失败即保留断点，不另开全审。更改证据仍须标明旧结论失效，不能自动派审。完整六席和定向核销分开，未通过仍标待核，绝不代签或投稿。以上限制优先于旧版自动继续及再次全审说明。
-
-
-先读[无人值守](references/autonomy.md)。维护不启动科研。在单篇目录运行
-`python3 ~/.agents/skills/research-paper-workflow/scripts/workflow.py status`
-
-无题完整研究用 auto，自主查国际前沿、多题试验、按证据选一篇，优先补齐高价值方向。已有稿用隔离副本，先核实目标刊，六席独立盲审，自动补证、返修、复审。局部请求保持范围。
-
-读[专业要求](references/role-v4.md)、[必调流程](references/mandatory-professional-flow.md)、[发现](references/discovery.md)和[引文与资格](references/publication-check.md)。专业步骤 begin 读源实施，要求 run 则执行复算，finish/check 后移交。needs_revision 继续修复，禁止 host_fallback。外部操作只按授权。
-
-computational-autonomous 的 executor 是 Agent，research_model 是研究对象。自主选择方法，改造或新写代码，保存实际证据。沿用预算和两项 200 GB 上限。仅局部无预算计时脚本是可选工具，不作为日常前置。
-
-
-先读[证据与交付](references/verification46.md)。进入写作前跑反证和最简单对照，主控按材料用途调度工具。批量命令用 sequence，返回码和内部结果分别检查。结束、暂停恢复或回答完成度时，运行 deliver，逐项列已核、待证、作者条件及可继续的工作。只报告实派席位，不能把部分复审写成全稿通过。提交另需明确授权。
+1. 按[自主研究](references/autonomy.md)和[专业要求](references/role-v4.md)推进。完整探索比较前沿候选与真实证据，优先解决高价值方向的缺口，择优完成一篇。按研究类型选择[发现与反证](references/discovery.md)，采用项目自己的指标、数据字典、原始材料和标准。
+2. 按[专业流程](references/mandatory-professional-flow.md)打开对应仓库固定入口并实际应用。需要 run 时执行和复核，finish/check 后移交。遵守用户预算及容量约束。记清原生程序与宿主适配的区别，禁止虚构调用。计算研究由 Agent 自主选方法，研究模型是研究对象。
+3. [核引及期刊资格](references/publication-check.md)按当前稿逐处核对合法原文和官方规则。按[审稿与停止条件](references/autonomy.md)区分六席首审、定向核销和终稿验收。每篇至多一次首审和两轮复审，终稿复核占复审额度。局部复审不能代表整稿通过。
+4. 仅正式交付按[证据与交付](references/verification46.md)核验。分别报告科学问题、材料缺口和需本人据实确认的事项。内部候选、可投性和实际投稿分别记录，任何审稿结果均不授权对外操作。

@@ -20,7 +20,7 @@ python3 scripts/research31.py assess --state research-route.json --root /path/to
 
 完整全文角色还关联本稿文件：专业writing输出须是最终稿或反防御性修订的输入；末次final_expression标scope=full_manuscript。focused单图/图注任务核对其文件版本，不追加整份论文的主图设计前置。
 
-最终表达同样必须调用匹配的真实来源入口；当前默认路由是 `anti-defensive`，读取并实施后保留原稿、终稿及受影响事实的复核。指定另一入口必须来自同14库、已核实且匹配该能力，不能仅记录当前Agent操作来替代调用。
+最终表达同样必须调用匹配的真实来源入口；当前默认路由是 `anti-defensive`，读取并实施后保留原稿、终稿及受影响事实的复核。库内优先，缺口按[专业扩展](mandatory-professional-flow.md)核验，所选真实入口须匹配该能力，不能仅记录当前Agent操作来替代调用。
 
 为兼容历史，旧检查器仍能解析 `final_expression.operation` 的 `actor_scope: current_host`、输入输出及步骤字段，也保留 `final_expression_repository` 的旧优先来源字段。这是历史数据兼容，不是v3.5.4的执行许可；缺少真实专业调用的旧记录保持未核验，不补造仓库、commit或完成标记。两类历史记录均保留 `facts_rechecked` 和 `review.subjects` 的稿件版本关联要求。
 

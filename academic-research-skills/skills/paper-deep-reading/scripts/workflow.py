@@ -97,7 +97,7 @@ def init(root,a):
     if prior and prior!=root:
         route=control46.resume_info(prior,a.steps)
         if getattr(a,'resume_existing',False):return route
-        suggestion=Path.home()/'Documents/工作成果/02 学术科研'/(root.name+'-流程-'+hashlib.sha256(str(root).encode()).hexdigest()[:8])
+        suggestion=prior.parent/(root.name+'-流程-'+hashlib.sha256(str(root).encode()).hexdigest()[:8])
         raise ValueError('检测到上级项目 '+str(prior)+'。续作指引 '+json.dumps(route,ensure_ascii=False)+'。独立修订副本请将 --root 指向持久目录 '+str(suggestion)+'，不要在系统临时目录保存回执。')
     require(not prior,'已有项目，请 status 续作')
     folder=root/META
@@ -119,7 +119,7 @@ def init(root,a):
                 state=P.init('full' if a.full else 'focused',a.goal or '',autonomous_plan=True,
                              workflow='local-data' if a.local_data else 'general',alignment=a.full)
             g['legacy']=[x['step_id'] for x in state.get('professional_pending',[]) if x['status']!='cancelled']
-            state.update(v4=g,workflow_version='4.6.1')
+            state.update(v4=g,workflow_version='4.6.2')
             if parent_ref:state['parent_project']=parent_ref
             name=hook(root)
             P.save(path,state)
@@ -144,8 +144,8 @@ def verify_skill(ref):
     if hashlib.sha256(body).hexdigest()==ref['sha256']:
         return
     # Accept only an exact prior release hash with identical entry content.
-    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1']
-    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49':
+    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2']
+    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5':
         # Preserve the archived technical check only. No 4.6 acceptance is inferred.
         return
     current=f'version: "{releases[-1]}"'.encode()
@@ -412,6 +412,8 @@ def inspect_lock(path):
         yield
 
 def main(a):
+    if getattr(a,'final_scope',False):
+        require(a.op in ('auto','recheck'),'--final-scope 只用于已要求的终稿验收')
     if a.op=='review-status':
         import review_status
         require(a.manifest,'provide a local manifest')
@@ -462,15 +464,22 @@ def main(a):
                     last_error=s.get('last_error'),reason=autonomy.stop(root,s) or s.get('release_hold',{}).get('reason'),unresolved=s['unresolved'])
     if a.op=='recheck':
         import panel
-        require(a.snapshot and a.panel_root and a.assignments,'提供 --snapshot、--panel-root 首审目录、--assignments 问题清单')
+        require(a.snapshot and a.panel_root and a.assignments,'提供 --snapshot、--panel-root 最近冻结目录、--assignments 问题清单')
         parent=Path(a.panel_root).resolve()
         chain=panel.review_chain(parent)
         target=P.load(a.assignments)
         require(isinstance(target,dict) and target and all(k in chain['roles'] and v for k,v in target.items()),'按原席位提供非空复审输入')
         root=Path(a.root).resolve()
         require(str(root) not in chain['rounds'],'复审必须另设目录')
-        mapping=dict(parent=str(parent),seal=F.ref(parent/'frozen.json'),**{'source':F.ref(a.assignments)})
+        require(not panel.final_scope(target),'终稿范围由 --final-scope 明确指定')
         root.mkdir(exist_ok=True,parents=True)
+        source=Path(a.assignments).resolve()
+        if getattr(a,'final_scope',False):
+            target=panel.for_acceptance(target,panel.manifest(Path(a.snapshot)))
+            source=root/'acceptance-target.json'
+            if source.exists():require(P.load(source)==target,'验收目标已经改变')
+            else:F.save_new(source,target)
+        mapping=dict(parent=str(parent),seal=F.ref(parent/'frozen.json'),source=F.ref(source))
         marker=root/'review-lineage.json'
         if marker.exists():require(P.load(marker)==mapping,'复审依据变更，请新建复审版本')
         else:F.save_new(marker,mapping)
@@ -503,7 +512,7 @@ def main(a):
             state=P.load(phase)
             queue=repair.tasks(state)
             log=root/META/('repair-'+uuid.uuid4().hex+'.json')
-            P.save(log,dict(version='4.6.1',phase=state['id'],queue=queue))
+            P.save(log,dict(version='4.6.2',phase=state['id'],queue=queue))
             if queue and state['status']=='active' and state.get('budget_authority')=='agent' and set(P.guard(state)['reasons'])=={'stage_reassessment_required'}:
                 P.reassess(state,str(log),str(root),queue[0]['action'],minutes=45)
                 P.save(phase,state)
@@ -633,6 +642,7 @@ def parse(argv=None):
     p.add_argument('--minutes',type=float)
     p.add_argument('--once',action='store_true')
     p.add_argument('--watch',action='store_true')
+    p.add_argument('--final-scope',action='store_true')
     for name in 'goal adopt task cache script verify report reason extension profile source excerpt repository columns entry arguments paper bibliography-cache'.split():
         p.add_argument('--'+name)
     for name in 'full network execute diagnostic local-data software offline'.split():

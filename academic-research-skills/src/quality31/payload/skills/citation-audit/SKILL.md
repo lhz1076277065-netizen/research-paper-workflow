@@ -2,7 +2,7 @@
 name: citation-audit
 description: "核对稿件引用、原始来源、书目与主张支持关系。"
 metadata:
-  version: "4.6.1"
+  version: "4.6.2"
 ---
 
 # 引用真实性与论断支持核验

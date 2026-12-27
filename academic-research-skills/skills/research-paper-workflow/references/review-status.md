@@ -12,8 +12,8 @@ python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py review-s
 ```
 
 1. 核实项目、稿件散列、审稿席位、原报告和日志。最后一轮已交卷不等于全轮封存。未完成的轮次只报告已收到的意见，不替缺席者投票。用实派角色和原始线程去重，禁止跨稿累加通过票。新版 Word 有差异时，明确标注上一版评审的时效。稿件目录名和修改日期不能证明版本关系。
-2. 阅读报告中的原问题、复审签回和最新修改依据。按“仍影响结论”“已限定的外推边界”“待复审”“作者事实或批准”“外部材料和许可”分栏。检查对照是否同预算、分母是否一致、训练及留出是否共享单位、加权与缺失是否影响方向、实验结果是否已写回正文。表格列出位置和最小下一步。作者姓名、贡献、监督、经费、冲突、许可和批准不得由模型代填。仅在没有其他缺口时才可写只差作者确认。
-3. 如果存在复审意见，按原编号核对。正文或附件变更会使相关证据失效，保留未决状态。没有新证据、仅有作者事实或上游超时，停止自动派单，先核对原回执。避免对同一论文在多个目录或不同会话重新发起整轮。每篇在独立工作目录维护一次首审和最多两次定向复审的额度。发送方按授权发一次，核对接收即结束。
-4. 此命令只做证据盘点，不核发许可。即使 six_votes_only 也须另核原有同版验收记录、未决条件、期刊资格、材料和作者授权。没有有效证据时不得宣称可以投稿。未授权外部操作时不进入投稿系统。
+2. 阅读报告中的原问题、复审签回和最新修改依据。按“仍影响结论”“已限定的外推边界”“待复审”“作者事实或批准”“外部材料和许可”分栏。按该研究的设计检查支持结论的关键证据和边界，标明问题位置及最小必要处理。署名、实际贡献、授权、经费和伦理均须据实核对。仅在其余条件无缺口时才能说只差本人确认。
+3. review_scope 区分 blind、targeted 和 final。已交卷、已封存、当前版本与正式验收是不同判断。六席即使均写 PASS，只要仍有明确必改项也列为待修。普通复审只报告核查范围，原始意见逐项对照。缺失、冲突、已换稿或历史回执不足时保留未核实项，不追加派发。
+4. 只根据已有同版验收记录、作者条件、引用、期刊资格和材料判断可投性。缺证据不能宣布可投。此命令不生成交付凭据，不进入投稿系统。需进一步执行时另按[审稿额度与停止条件](autonomy.md)办理。
 
-The output separates missing seats, revised papers, targeted rechecks and full votes. It does not check scientific validity or issue clearance. A changed manuscript, expired permissions or missing evidence requires separate verification.
+The inventory reports existing evidence only. It neither initiates reviews nor authorizes submission.

@@ -72,9 +72,10 @@ def screen(raw, cutoffs=(), mapping=None):
         return first(fields, aliases)
     rows = [{key(k):v for k,v in r.items()} for r in raw]
     ident = col('id','case_id sample_id record_id id site_id 样本编号 编号')
-    complete = col('eligible','feature_complete eligible included 纳入')
-    ref = col('reference','published_fs reference_fs y_true actual reference truth observed 实际值 参考值')
-    pred = col('prediction','lower_bound_fs lower_bound y_pred prediction predicted 预测值 下界')
+    complete = col('eligible','eligible included 纳入')
+    ref = col('reference','y_true actual reference truth observed 实际值 参考值')
+    pred = col('prediction','y_pred prediction predicted 预测值 下界')
+    alternative_ref = col('alternative_reference','alternative_reference secondary_reference 备选参考值')
     group = col('group','group subgroup site region cohort period season domain category stratum split 组别 地区 时期')
     base = col('baseline','baseline before control old baseline_score old_score 对照 基线')
     new = col('alternative','alternative after treatment new proposed new_score 干预 新方法')
@@ -122,8 +123,8 @@ def screen(raw, cutoffs=(), mapping=None):
                 agreement=len(triple)-len(above)-len(below), over_count=len(above),under_count=len(below),
                 over=[name(i) for i in above[:MAX_CASES]],under=[name(i) for i in below[:MAX_CASES]],
                 reference_below=sum(x<t for _,x,y in triple),predicted_above_or_equal=sum(y>=t for _,x,y in triple))
-            if 'local_solver_fs' in fields and ref!='local_solver_fs':
-                flips=[name(i) for i,x,y in triple if (z:=number(rows[i].get('local_solver_fs'))) is not None and (x>=t)!=(z>=t)]
+            if alternative_ref and ref!=alternative_ref:
+                flips=[name(i) for i,x,y in triple if (z:=number(rows[i].get(alternative_ref))) is not None and (x>=t)!=(z>=t)]
                 if flips:
                     add('reference_sensitive', cutoff=t, cases=flips[:MAX_CASES], count=len(flips))
         if len(series)>1:

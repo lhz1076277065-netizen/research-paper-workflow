@@ -196,7 +196,7 @@ def build(spec):
         '同版引文台账 '+('已定位' if refs['selected'] else '待判定'),
         '稿件与末轮'+('一致' if review['current_paper_match'] else '有差异'),
         '只供内部验收，外部操作另需明确授权']
-    return dict(version='4.6.1',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
+    return dict(version='4.6.2',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
                 jobs=jobs,review=review,citations=refs,evidence=proof,summary=summary,
                 next=problems,readiness=not problems,publication_authorized=False,scientific_validity_certified=False)
 
@@ -209,8 +209,9 @@ def automatic(root,s,src,current):
         decision=P.load(t/'verdict.json');venue=(t/decision['venue_receipt']).resolve()
         receipt=Path(s['delivery']['citation_receipt']).resolve()
         if not venue.is_relative_to(t) or not receipt.is_relative_to(t):raise ValueError('审计凭据必须来自本轮终检')
-        data['revision']=revisions([current],paper,str(Path(root).resolve()),[])
-        info=review46.summarize([current],paper);data['review']=info
+        history=list(reversed(panel.review_chain(current)['rounds']))
+        data['revision']=revisions(history,paper,str(Path(root).resolve()),[])
+        info=review46.summarize(history,paper);data['review']=info
         if not info['review_ready'] or s.get('unresolved'):problems.append('回到审稿处置表继续核对')
         start=P.load(venue.with_name('begin.json'));v=P.load(venue)
         if start['v4']['publication'].get('verification')!='4.6':raise ValueError('需重查期刊')

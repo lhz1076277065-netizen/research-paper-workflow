@@ -32,7 +32,9 @@ class ReviewInventory(unittest.TestCase):
         rep=out/'answer.md';rep.write_text('PASS\n[重大] 实际贡献需核实')
         req=out/'request.txt';req.write_text('request')
         log=out/'events.jsonl'
-        log.write_text(json.dumps(dict(type='thread.started',thread_id=role))+'\n{"type":"turn.completed"}\n')
+        log.write_text(json.dumps(dict(type='thread.started',thread_id=role))+'\n'+
+                       json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=rep.read_text())))+
+                       '\n{"type":"turn.completed"}\n')
         meta=dict(thread=role,report=str(rep),digest=status.digest(rep),log=str(log),
                   log_sha=status.digest(log),prompt=status.digest(req))
         self.save(rec/'completed.json',meta)
@@ -57,7 +59,8 @@ class ReviewInventory(unittest.TestCase):
         self.save(self.folder/'frozen.json',dict(inputs=status.digest(self.folder/'snapshot.json'),
                                                 first_round=True,seats=seats))
         row=self.run_status()
-        self.assertEqual(row['review_status'],'six_votes_only')
+        self.assertEqual(row['review_status'],'revision_required')
+        self.assertEqual(row['rounds'][0]['mandatory_findings'],6)
         self.assertFalse(row['publication_authorized'])
         self.assertTrue(row['rounds'][0]['seats']['editor']['findings'])
         self.paper.write_bytes(b'revised')
@@ -67,7 +70,7 @@ class ReviewInventory(unittest.TestCase):
         seat=self.seat('field')
         self.save(self.folder/'assignments.json',{'field':['check']})
         self.save(self.folder/'frozen.json',dict(inputs=status.digest(self.folder/'snapshot.json'),
-                                                first_round=False,seats={'field':seat}))
+                                                first_round=False,assignments_sha256=status.digest(self.folder/'assignments.json'),seats={'field':seat}))
         self.assertEqual(self.run_status()['review_status'],'targeted_only')
         result=status.inspect({'a':self.spec,'b':self.spec})
         self.assertTrue(all(x['review_status']=='unverified' for x in result.values()))

@@ -2,7 +2,7 @@
 
 先读 [原生程序优先](native-first.md)。打开指南与实际运行分开记录，检查适用程序和每条回执。
 
-只在论文任务使用。维护、安装、诊断技能不初始化研究。以下 w 代表在论文目录运行 python3 "$HOME/.agents/skills/research-paper-workflow/scripts/workflow.py"。其他安装位置使用当前总控脚本的绝对路径。所有操作由 Agent 自行完成，不让用户手填表格。
+只在实际执行论文任务时使用。维护、安装、诊断技能不初始化研究。[查进度](review-status.md)不启动本流程。专业复核与润色在独立验收冻结前完成，封存后若再改稿须重新评估受影响的证据。以下 w 代表在论文目录运行 python3 "$HOME/.agents/skills/research-paper-workflow/scripts/workflow.py"。其他安装位置使用当前总控脚本的绝对路径。所有操作由 Agent 自行完成，不让用户手填表格。
 
 先执行[结果发现](discovery.md)。实验完成和写作审查前读 discovery.json，主动找并复核反例，软件稿须验证代码。
 

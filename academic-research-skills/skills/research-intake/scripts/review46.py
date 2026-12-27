@@ -12,7 +12,6 @@ import phase_control as P
 import source_audit as A
 
 MARK = re.compile(r'[【\[]\s*(重大|一般|建议)\s*[】\]]')
-AUTHOR = re.compile(r'作者(?:本人|确认|责任|资格|贡献|署名|监督|批准|信息|签|声明|身份|名单)?|真人|本人|署名|利益冲突|资助|资金|伦理|基金|签字|人工监督|本人确认|author(?:ship)?|competing interests|funding|CRediT',re.I)
 VENUE = re.compile(r'投稿|编辑部|许可|费用|归档|特刊|栏目|期刊|声明|版权|授权|仓储|存储|出版|投稿系统|deposition|archive|repository|license|permissions',re.I)
 SIGN = re.compile(r'^核销\s+([a-zA-Z0-9_-]+)\s*\|\s*(fixed|rebutted|open)\s*\|\s*(.+)$')
 PROTOCOL = (' 逐条写清该问题影响科学结论、投稿资格还是两者，须由作者本人确认的项目写“作者确认”。'
@@ -32,7 +31,7 @@ def parse_report(role,seat):
         if not match:
             continue
         priority=match.group(1)
-        author=bool(AUTHOR.search(line))
+        author=bool(_PERSONAL.search(line))
         venue=bool(VENUE.search(line))
         block=priority!='建议'
         result.append(dict(id=f"{role}-{seat['digest'][:20]}-{lineno}", role=role,
@@ -123,7 +122,11 @@ def _numbers(output):
     return set(re.findall(r'(?<![\w.])-?\d+(?:\.\d+)?(?:e[-+]?\d+)?(?!\w)',output,re.I))
 
 
-def replication_supported(trace):
+def replication_supported(trace,src=None,seat=None):
+    # Only a declared non-numeric study may use source reconstruction. Numeric and
+    # mixed designs always retain the execution and counterexample requirement.
+    if src and seat and (src/'venue.json').is_file() and P.load(src/'venue.json').get('study_kind')=='qualitative':
+        return verify_sources(src,seat)
     return any(x.get('reported_values',0)>=2 and x.get('counterexample_reported')
                for x in trace.get('recalculation_evidence',[]))
 
@@ -244,7 +247,7 @@ def update_ledger(ledger, seats, assignments, snapshot, round_id, trace=None):
                     entry.get('id')==old['id'] and entry.get('report_sha')==old['report_sha'] and
                     check['status']==change.get('status') and verified and
                     read and read.get('state')=='completed' and read.get('inspection_required') is False):
-                old.update(status=check['status'],closed_by=receipt)
+                old.update(status='awaiting_author' if old.get('author_confirmation') else check['status'],closed_by=receipt)
             elif check['status']=='open':
                 old.update(status='open')
                 old.pop('closed_by',None)
@@ -299,7 +302,7 @@ def summarize(roots,paper):
             info=dict(round=i,thread=seat['thread'],verdict=seat['verdict'],report_sha=seat['digest'],
                       report=seat['report'],log=seat['log'],trace=t)
             results[role]=info
-            if t['inspection_required']:
+            if t['state']!='completed' or t['inspection_required']:
                 problems.append(f'{i}/{role} 读源或读稿证据不足')
             if t['state']=='completed' and seat['verdict']=='PASS' and not t['inspection_required']:
                 valid[role]=dict(round=i,thread=seat['thread'],snapshot=f['inputs'],reason_code='unaffected')
@@ -325,13 +328,22 @@ def summarize(roots,paper):
         for role,item in valid.items():
             invalidated[role]=dict(**item,reason='交付稿另改')
         valid={}
-    six=matches and latest['round_clear'] and not latest['unassigned']
+    final_scope=not seals[-1]['first_round'] and panel.final_scope(assignments,previous)
+    whole=bool(seals[-1]['first_round'] or final_scope)
+    six=bool(whole and matches and latest['round_clear'] and not latest['unassigned'])
+    if not whole:
+        problems.append('本轮仅核销指定问题，未核验整稿')
+    if final_scope and not all(panel.attested(seat,previous) for seat in seats.values()):
+        six=False
+        problems.append('末轮缺同版全稿复核签回')
+    if seals[-1]['first_round'] and not seals[-1].get('clear'):
+        problems.append('首审未放行')
     replication=rounds[-1]['seats'].get('replication',{}).get('trace',{})
-    if six and not replication_supported(replication):
-        problems.append('复算席缺少输出数值与报告对照或反例记录')
+    if six and not replication_supported(replication,paths[-1]/'replication/input',seats['replication']):
+        problems.append('缺独立复算或非数值来源重建与反例凭据')
     issues=[v for v in ledger.values() if v['origin']=='reviewer']
     return dict(rounds=rounds,latest=latest,current_paper_match=matches,paper_sha=digest,
-                six_current_pass=six,review_ready=bool(six and seals[-1]['first_round'] and not pending and not problems),
+                six_current_pass=six,whole_manuscript=whole,review_ready=bool(six and not pending and not problems),
                 issues=issues,clarifications=[v for v in ledger.values() if v['origin']=='system'],
                 unresolved=pending,unverified_ids=[x['id'] for x in pending if x.get('followups') and
                     not any('review' in receipt for receipt in x['followups'])],
@@ -341,11 +353,12 @@ def summarize(roots,paper):
                 invalidated=invalidated,problems=problems,publication_authorized=False)
 
 # Author evidence remains mandatory, but a model cannot produce it by rereviewing.
-_PERSONAL=re.compile(r'作者本人|作者确认|作者资格|作者责任|作者贡献|署名|利益冲突|作者批准|全体作者|本人签|真实贡献|人工复核声明|人类(?:贡献|监督)|author(?:ship| approval)|CRediT',re.I)
-_ACTION=re.compile(r'补做|补算|重算|缺少对照|修改(?:图|表|正文)|补实验|实验设计|分母错误|原文不支持|统计显著|未见动作|抽样偏差|数据泄漏|代码错误|无法复现|对照组|效应方向|置信区间|重新估计|样本重叠|[0-9]%',re.I)
+_PERSONAL=re.compile(r'作者本人|作者确认|作者资格|作者责任|作者贡献|作者声明|署名|利益冲突|作者批准|全体作者|本人签|真实贡献|人工复核声明|人类(?:贡献|监督)|经费声明|基金声明|作者签字|\bauthorship\b|author (?:approval|contributions?)|competing interests|funding declaration|(?-i:\bCRediT\b)',re.I)
+_ACTION=re.compile(r'补做|补算|重算|缺少对照|修改(?:图|表|正文)|补实验|实验设计|分母错误|原文不支持|统计显著|未见动作|抽样偏差|数据泄漏|代码错误|无法复现|对照组|效应方向|置信区间|重新估计|样本重叠|数据偏差|结论夸大|缺失值|研究方法|文献错误|修改引文|\b(?:recalculat|reanalys|confound|bias|misquot|replicat)\w*|[0-9]%',re.I)
 
 def human_only(row):
     if not isinstance(row,dict):return False
+    if row.get('status')=='awaiting_author':return True
     line=str(row.get('issue') or row.get('original') or '')
     return bool(_PERSONAL.search(line) and not _ACTION.search(line))
 
@@ -355,9 +368,35 @@ def actionable(rows):
 
 def has_work(items):
     entries=list(_assignments(items))
-    if not entries:return bool(items)  # New cross-check or legacy assignment
+    if not entries:return False
     for x in entries:
         response=x.get('response') or {}
         if isinstance(response,dict) and response.get('status')=='open':continue
         if not human_only(x) and x.get('mandatory') is not False:return True
     return False
+
+
+def verify_sources(src,seat):
+    """Verify two distinct primary passages, including a rival or disconfirming case."""
+    report=Path(seat['report']).read_text()
+    reads=[]
+    with Path(seat['log']).open() as stream:
+        for line in stream:
+            if not line.strip().startswith('{'):continue
+            event=json.loads(line)
+            item=event.get('item') or {}
+            if (event.get('type')=='item.completed' and item.get('type')=='command_execution'
+                    and item.get('exit_code')==0 and program_call(item.get('command',''),r'cat|sed|head|tail|rg|grep|python[0-9.]*|pdftotext')):
+                reads.append(item.get('aggregated_output',''))
+    seen=set()
+    for kind in ('依据','反例'):
+        hits=re.findall('^'+kind+r' *[|] *([^|\n]+) *[|] *([^|\n]+) *[|] *([^|\n]+)$',report,re.M)
+        if not hits:return False
+        path,quote,reason=[part.strip() for part in hits[0]]
+        file=(src/path).resolve()
+        if not (file.is_relative_to(src.resolve()) and path.startswith(('sources/','data/','support/'))
+                and '..' not in Path(path).parts and file.suffix.lower() in ('.txt','.md','.docx','.csv','.json','.tsv') and file.is_file() and file.stat().st_size<=64*1024**2
+                and len(quote)>=12 and quote not in seen and len(reason)>=8 and quote in A.extract(file)
+                and any(quote in output for output in reads)):return False
+        seen.add(quote)
+    return len(seen)==2

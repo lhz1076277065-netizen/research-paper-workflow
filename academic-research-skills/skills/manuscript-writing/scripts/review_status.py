@@ -30,18 +30,22 @@ def seat_record(folder, role, snapshot):
     check(digest(report) == receipt['digest'] and digest(log) == receipt['log_sha'], 'receipt_changed')
     check(digest(report.with_name('request.txt')) == receipt['prompt'], 'request_changed')
     check(digest(folder / role / 'input/paper.docx') == snapshot['paper.docx'], 'review_copy_changed')
-    started, terminal = [], None
+    started, terminal, message = [], None, None
     with log.open() as f:
         for line in f:
             if not line.strip().startswith('{'):
                 continue
             item = json.loads(line)
+            if item.get('type')=='item.completed' and (item.get('item') or {}).get('type')=='agent_message':
+                message=item['item'].get('text','').strip()
             if item.get('type') == 'thread.started':
                 started.append(item.get('thread_id'))
             if item.get('type') in ('turn.completed', 'turn.failed'):
                 terminal = item['type']
     check(started == [receipt['thread']] and receipt['thread'] and terminal == 'turn.completed', 'session_unverified')
-    lines = report.read_text().strip().splitlines()
+    body=report.read_text().strip()
+    check(message==body, 'message_mismatch')
+    lines = body.splitlines()
     verdict = lines[0].strip('*# ').upper() if lines else ''
     check(verdict in ('PASS', 'REVISE', 'BLOCKED'), 'unknown_verdict')
     flags = [dict(line=i, text=s.strip()) for i, s in enumerate(lines, 1) if MARK.search(s.strip())]
@@ -53,7 +57,9 @@ def inspect_round(path):
     path = Path(path).resolve()
     snapshot = read(path / 'snapshot.json')
     targeted = (path / 'assignments.json').is_file()
-    expected = list(read(path / 'assignments.json')) if targeted else list(ROLES)
+    assignment=read(path/'assignments.json') if targeted else {}
+    check(isinstance(assignment,dict),'invalid_assignment')
+    expected=list(assignment) if targeted else list(ROLES)
     check(expected and set(expected) <= set(ROLES), 'unknown_roles')
     seats, errors, missing = {}, {}, []
     for role in expected:
@@ -67,15 +73,26 @@ def inspect_round(path):
     sealed = (path / 'frozen.json').is_file()
     if sealed:
         seal = read(path / 'frozen.json')
-        if (seal.get('inputs') != digest(path / 'snapshot.json') or
+        if (missing or errors or (targeted and seal.get('assignments_sha256')!=digest(path/'assignments.json')) or
+                seal.get('inputs') != digest(path / 'snapshot.json') or
                 seal.get('first_round') is not (not targeted) or
                 set(seal.get('seats', {})) != set(expected) or
                 any(any(seal['seats'][k].get(f) != seat[f] for f in ('thread', 'digest', 'verdict'))
                     for k, seat in seats.items())):
             errors['seal'] = 'inconsistent_seal'
+    scope='targeted' if targeted else 'blind'
+    if targeted:
+        import panel
+        if panel.final_scope(assignment,snapshot):
+            scope='final'
+            if sealed and not all(panel.attested(x,snapshot) for x in seats.values()):
+                errors['scope']='missing_final_attestation'
+    blockers=sum(1 for v in seats.values() for item in v['findings'] if
+                 re.search(r'[【\[]\s*(?:重大|一般)\s*[】\]]|^核销\s+\S+\s*\|\s*open',item['text']))
     stat = (path / 'snapshot.json').stat()
     return dict(folder=str(path), targeted=targeted, word=snapshot['paper.docx'],
-                snapshot_time=stat.st_mtime_ns, sealed=sealed, expected=expected,
+                snapshot_time=stat.st_mtime_ns, sealed=sealed and not errors, expected=expected,
+                review_scope=scope, mandatory_findings=blockers,
                 seats=seats, missing=missing, errors=errors,
                 passed=sum(v['verdict']=='PASS' for v in seats.values()))
 
@@ -88,11 +105,13 @@ def inspect(manifest):
         row = result[key] = dict(publication_authorized=False, review_status='unverified',
                                  issues=[], rounds=[])
         try:
+            check(Path(spec['paper']).is_absolute(),'absolute_paper_required')
             paper = Path(spec['paper']).resolve()
             row.update(paper=str(paper), sha256=digest(paper))
             paths = spec['rounds']
             check(isinstance(paths, list) and paths, 'missing_rounds')
             for p in paths:
+                check(Path(p).is_absolute(), 'absolute_round_required')
                 record = inspect_round(p)
                 row['rounds'].append(record)
                 if record['errors']:
@@ -115,9 +134,9 @@ def inspect(manifest):
                 row['review_status'] = 'changed_after_review'
             elif last['missing'] or not last['sealed']:
                 row['review_status'] = 'incomplete'
-            elif last['targeted']:
+            elif last['review_scope']=='targeted':
                 row['review_status'] = 'targeted_only'
-            elif last['passed'] != len(ROLES):
+            elif last['passed'] != len(ROLES) or last['mandatory_findings']:
                 row['review_status'] = 'revision_required'
             else:
                 # Formal clearance still requires issue lineage, full evidence and delivery checks.
