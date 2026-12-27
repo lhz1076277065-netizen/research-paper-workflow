@@ -143,6 +143,13 @@ def build(spec):
     if errors:problems.append('阶段证据缺失')
     if not next(s for s in states if s['id']==project)['handoff_files_complete']:problems.append('主阶段尚有任务缺交接')
     main_state=P.load(allowed[project])
+    if spec.get('consistency') or (main_state.get('workflow_version')=='4.7.0' and main_state['scope']=='full'):
+        import research47
+        try:
+            frozen=roots[-1]/'editor/input'
+            require_spec=P.load(spec['consistency'])
+            revisions_out['consistency']=research47.compare(frozen,require_spec)
+        except ERRORS as e:problems.append('补齐同版主张与材料对照 '+str(e))
     if main_state['status'] not in ('active','completed') or (main_state['scope']=='full' and main_state['stage']!='delivery'):
         problems.append('主阶段暂停或未通过交付出口')
     for f in spec.get('files',[]):
@@ -196,7 +203,7 @@ def build(spec):
         '同版引文台账 '+('已定位' if refs['selected'] else '待判定'),
         '稿件与末轮'+('一致' if review['current_paper_match'] else '有差异'),
         '只供内部验收，外部操作另需明确授权']
-    return dict(version='4.6.2',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
+    return dict(version='4.7.0',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
                 jobs=jobs,review=review,citations=refs,evidence=proof,summary=summary,
                 next=problems,readiness=not problems,publication_authorized=False,scientific_validity_certified=False)
 
@@ -224,6 +231,12 @@ def automatic(root,s,src,current):
         refs=audit_ledger(ledger,bind(paper),{P.load(receipt.with_name('begin.json'))['phase']['id']})
         if refs['receipt']!=bind(receipt) or not refs['verified46']:problems.append('逐条核对原文与主张')
         data['citation']=refs
+        if s.get('version')=='4.7.0':
+            import research47
+            if panel.manifest(src)!=P.load(Path(current)/'snapshot.json'):raise ValueError('附件版本发生变化')
+            data['consistency']=research47.compare(src,P.load(t/'consistency.json'))
+            if decision.get('material_conflicts')!=[]:
+                problems.append('逐项解决终检材料差异，核对 verdict.json 的 material_conflicts')
     except ERRORS as e:problems.append('补终稿核验凭据 '+str(e))
     data['readiness']=not problems
     return data

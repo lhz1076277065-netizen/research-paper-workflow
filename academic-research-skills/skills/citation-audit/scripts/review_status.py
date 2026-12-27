@@ -128,6 +128,8 @@ def inspect(manifest):
                        completed=sum(len(p['seats']) for p in row['rounds']),
                        independent_full_rounds=sum(not p['targeted'] and p['sealed'] and not p['missing']
                                                    and not p['errors'] for p in row['rounds']))
+            import continuity47
+            row['continuity']=continuity47.history(row['rounds'])
             if row['issues']:
                 continue
             if not row['same_paper']:

@@ -22,3 +22,5 @@ jobs:
       - run: python -B installation/test_install.py
       - run: diff -qr research-paper-workflow academic-research-skills/skills/research-paper-workflow
       - run: python -B -m unittest discover -s academic-research-skills/tests -p test_native456.py
+      - run: python -B -m unittest discover -s academic-research-skills/tests -p test_workflow47.py
+      - run: python -B -m unittest discover -s academic-research-skills/tests -p test_flow462.py

@@ -52,3 +52,5 @@ venue.policy_checks 分别核对 section、invitation、deadline、fees、ai、d
 冻结审稿材料中的 venue.json 必须给出 journal、type、section、route（regular 或 special）和 collection（特刊名或 none）。4.6 终检逐项比对期刊回执，缺项或切换栏目需重新核验。历史记录可读，不能据此免去新检查。
 
 sequence 的每次 attempt 在 result 下记录 schema、operation、missing、optional 和 status。discovery 和 findings 明确区分 absent、null、present。缺必要字段、未知结构和未支持的版本均保留原日志，不得用缺省空列表推断核验通过。
+
+V4.7 另按[接续与一致性协议](upgrade47.md)检查试验前证据及同一版本的全部交付材料。

@@ -1,16 +1,16 @@
-# Academic Research Skills · 4.6.2
+# Academic Research Skills · 4.7.0
 
 [中文安装与使用](installation/README.zh-CN.md) · [English installation guide](installation/README.md)
 
 A Codex research workflow with one coordinator and 18 specialist skills. The suite covers topic selection, study design, data checks, analysis, manuscript writing, independent review and submission preparation. It records source revisions, program runs and evidence for claims. Six independent reviewers require a host with independent sessions. Completion of technical checks does not certify scientific validity or authorize submission.
 
-总控与 18 个专业 Skill 共同完成选题、研究设计、数据分析、论文写作、独立审稿和投稿准备。V4.6.2 增加了实验反证、复审逐项核销、材料分流及同版核引检查。既有项目应在原目录续作，作者责任、伦理审批及对外操作须据实处理。
+总控与 18 个专业 Skill 共同完成选题、研究设计、数据分析、论文写作、独立审稿和投稿准备。V4.7.0 加入[设计预审、按需续作和同版终稿验收](research-paper-workflow/references/upgrade47.md)，按证据复用计算，逐处比对关键主张。既有项目应在原目录续作，作者责任、伦理审批及对外操作须据实处理。
 
-## 4.6.2 · 适用范围与终稿验收
+## 4.7.0 · 适用范围与终稿验收
 
 [只读查询](research-paper-workflow/references/review-status.md)不启动任务。研究设计和列映射按项目确定。每篇至多一次首审、两轮复审。定向复审只核销指定问题。需要整稿验收时按[审稿协议](research-paper-workflow/references/autonomy.md)使用 `--final-scope`，不追加额度。作者确认及投稿授权单独处理。
 
-Use `review-status` for offline reporting. Each paper has one blind panel and at most two follow-up rounds. Only use `--final-scope` when whole-manuscript acceptance is requested. It consumes an existing follow-up round and requires six independent checks of the same revision. No result authorizes submission.
+Run `continuity` for a read-only inventory. The workflow checks pilot evidence before analysis, reuses verified deterministic runs, and compares declared claims with the frozen files. Use `review-status` for offline reporting. Each paper has one blind panel and at most two follow-up rounds. Only use `--final-scope` when whole-manuscript acceptance is requested. It consumes an existing follow-up round and requires six independent checks of the same revision. No result authorizes submission.
 
 ## Quick start · 快速安装
 

@@ -1,4 +1,4 @@
-# 4.6.2 安装、升级与验证
+# 4.7.0 安装、升级与验证
 
 ## 1. 准备
 
@@ -18,7 +18,7 @@ sh install.command
 sh install.command --check
 ```
 
-看到 `4.6.2 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
+看到 `4.7.0 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
 
 ## 3. 准备外部程序
 
@@ -41,3 +41,7 @@ W="$HOME/.agents/skills/research-paper-workflow/scripts/workflow.py"
 ```
 
 未初始化时 status 提示项目未启用是预期保护。运行 `python3 installation/test_install.py` 可在临时目录验证安装与升级。六席盲审需要宿主提供独立会话。未公开稿件、个人资料、密钥、原始受限数据和 .research-v4 目录应留在私有项目内。数据发布、联系编辑和投稿需另有明确授权。
+
+## 5. 旧项目验证
+
+安装后用 `python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py continuity --root 项目目录` 只读盘点。仅明确续作才在原目录升级。定向复审核销后，已授权的同版终稿验收消耗一次剩余额度。详见[接续与验收](../research-paper-workflow/references/upgrade47.md)。

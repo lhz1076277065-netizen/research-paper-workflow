@@ -331,6 +331,7 @@ def summarize(roots,paper):
     final_scope=not seals[-1]['first_round'] and panel.final_scope(assignments,previous)
     whole=bool(seals[-1]['first_round'] or final_scope)
     six=bool(whole and matches and latest['round_clear'] and not latest['unassigned'])
+    evidence_problems=list(problems)
     if not whole:
         problems.append('本轮仅核销指定问题，未核验整稿')
     if final_scope and not all(panel.attested(seat,previous) for seat in seats.values()):
@@ -342,7 +343,9 @@ def summarize(roots,paper):
     if six and not replication_supported(replication,paths[-1]/'replication/input',seats['replication']):
         problems.append('缺独立复算或非数值来源重建与反例凭据')
     issues=[v for v in ledger.values() if v['origin']=='reviewer']
-    return dict(rounds=rounds,latest=latest,current_paper_match=matches,paper_sha=digest,
+    decisions={k:[row['id'] for row in ledger.values() if row['status']==k]
+               for k in sorted({row['status'] for row in ledger.values()})}
+    return dict(adjudication=decisions,rounds=rounds,latest=latest,evidence_problems=evidence_problems,current_paper_match=matches,paper_sha=digest,
                 six_current_pass=six,whole_manuscript=whole,review_ready=bool(six and not pending and not problems),
                 issues=issues,clarifications=[v for v in ledger.values() if v['origin']=='system'],
                 unresolved=pending,unverified_ids=[x['id'] for x in pending if x.get('followups') and

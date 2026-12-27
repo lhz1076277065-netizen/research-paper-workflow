@@ -119,7 +119,7 @@ def init(root,a):
                 state=P.init('full' if a.full else 'focused',a.goal or '',autonomous_plan=True,
                              workflow='local-data' if a.local_data else 'general',alignment=a.full)
             g['legacy']=[x['step_id'] for x in state.get('professional_pending',[]) if x['status']!='cancelled']
-            state.update(v4=g,workflow_version='4.6.2')
+            state.update(v4=g,workflow_version='4.7.0')
             if parent_ref:state['parent_project']=parent_ref
             name=hook(root)
             P.save(path,state)
@@ -144,9 +144,9 @@ def verify_skill(ref):
     if hashlib.sha256(body).hexdigest()==ref['sha256']:
         return
     # Accept only an exact prior release hash with identical entry content.
-    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2']
-    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5':
-        # Preserve the archived technical check only. No 4.6 acceptance is inferred.
+    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0']
+    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5','6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='000d9a784f07ae2deff54c71fc5cee7c9521bda50a86ba7eb882d10475f98cd8':
+        # Preserve the archived technical check only. No current acceptance is inferred.
         return
     current=f'version: "{releases[-1]}"'.encode()
     for release in releases[:-1]:
@@ -353,21 +353,33 @@ def native_profiles(path,start,attempt):
     return records
 
 def execute(path,start,a):
+    folder=Path(start['v4']['dir'])
+    with P.locked(folder/'execution'):
+        return _execute(path,start,a)
+
+def _execute(path,start,a):
     v=start['v4']
     D.gate(P.load(path),start['capability'],refresh=start['capability']=='analysis-execution',
            purpose=start['purpose'],inputs=start['inputs'])
     require(v['execution'] and a.script and a.verify and a.output,'需要可执行步骤、--script、--verify、--output')
     folder=Path(v['dir'])
-    require(not (folder/'run.json').exists(),'已有成功运行，改用 finish 或 reset')
     scripts=[F.ref(a.script),F.ref(a.verify)]
     dependencies=[F.ref(p) for p in (a.dependency or [])]
     assets=[Path(p).resolve() for p in (a.asset or [])]
-    require(not any(p.exists() for p in assets),'附带产物必须是本次运行新建文件')
     require(scripts[0]['sha256']!=scripts[1]['sha256'],'复核程序应独立')
     if v.get('extension'):
         F.verify(v['extension'])
         require(C.load(v['extension']['path'])['implementation']==scripts[0],'实际执行必须使用所登记扩展')
     outputs=[str(Path(p).resolve()) for p in a.output]
+    import continuity47
+    key=None
+    if getattr(a,'deterministic',False):
+        require(start['capability'] in ('data-preparation','analysis-execution','robustness-reproducibility')
+                and not getattr(a,'network',False) and not v.get('publication'),
+                '仅限确定性本地计算')
+        key=continuity47.execution_key(start,scripts,dependencies,outputs,assets)
+    if (folder/'run.json').exists():return continuity47.reuse(folder,start,key)
+    require(not any(p.exists() for p in assets),'附带产物必须是本次运行新建文件')
     require(len(set(outputs))==len(outputs) and all(not Path(p).exists() for p in outputs),'请使用全新输出路径')
     inputs=[x['path'] for x in start['inputs']]
     attempt=folder/uuid.uuid4().hex
@@ -397,8 +409,8 @@ def execute(path,start,a):
         F.verify(r)
     F.validate_start(INDEX,start)
     discovery=Discovery.refresh(start,snapshots,attempt)
-    F.save_new(folder/'run.json',dict(step=start['id'],discovery=discovery,files=refs,outputs=snapshots,check=check,native=native,dependencies=dependencies,assets=generated))
-    return dict(next='finish',discovery=discovery,outputs=snapshots,attempt=str(attempt),native=native)
+    F.save_new(folder/'run.json',dict(step=start['id'],attempt=str(attempt),deterministic_key=key,discovery=discovery,files=refs,outputs=snapshots,check=check,native=native,dependencies=dependencies,assets=generated))
+    return dict(next='finish',reused=False,discovery=discovery,outputs=snapshots,attempt=str(attempt),native=native)
 
 @contextmanager
 def inspect_lock(path):
@@ -413,7 +425,18 @@ def inspect_lock(path):
 
 def main(a):
     if getattr(a,'final_scope',False):
-        require(a.op in ('auto','recheck'),'--final-scope 只用于已要求的终稿验收')
+        require(a.op in ('auto','recheck','resume'),'--final-scope 只用于已要求的终稿验收')
+    if a.op=='consistency':
+        import research47
+        require(a.manifest and a.root,'需指定材料目录及独立的一致性清单')
+        return research47.compare(a.root,C.load(a.manifest))
+    if a.op in ('continuity','record-confirmations'):
+        import continuity47
+        root=Path(a.root).resolve()
+        if a.op=='record-confirmations':
+            require(a.manifest,'缺本地作者事实清单')
+            continuity47.confirmations(root,C.load(a.manifest))
+        return continuity47.preview(root)
     if a.op=='review-status':
         import review_status
         require(a.manifest,'provide a local manifest')
@@ -464,8 +487,11 @@ def main(a):
                     last_error=s.get('last_error'),reason=autonomy.stop(root,s) or s.get('release_hold',{}).get('reason'),unresolved=s['unresolved'])
     if a.op=='recheck':
         import panel
-        require(a.snapshot and a.panel_root and a.assignments,'提供 --snapshot、--panel-root 最近冻结目录、--assignments 问题清单')
+        require(a.snapshot and a.panel_root,'提供 --snapshot、--panel-root 最近冻结目录')
         parent=Path(a.panel_root).resolve()
+        if not a.assignments and getattr(a,'final_scope',False):
+            return panel.complete_same_version(parent,a.snapshot,a.root,authorized=True,parallel=a.parallel)
+        require(a.assignments,'普通复审须有 --assignments 问题清单')
         chain=panel.review_chain(parent)
         target=P.load(a.assignments)
         require(isinstance(target,dict) and target and all(k in chain['roles'] and v for k,v in target.items()),'按原席位提供非空复审输入')
@@ -512,7 +538,7 @@ def main(a):
             state=P.load(phase)
             queue=repair.tasks(state)
             log=root/META/('repair-'+uuid.uuid4().hex+'.json')
-            P.save(log,dict(version='4.6.2',phase=state['id'],queue=queue))
+            P.save(log,dict(version='4.7.0',phase=state['id'],queue=queue))
             if queue and state['status']=='active' and state.get('budget_authority')=='agent' and set(P.guard(state)['reasons'])=={'stage_reassessment_required'}:
                 P.reassess(state,str(log),str(root),queue[0]['action'],minutes=45)
                 P.save(phase,state)
@@ -622,11 +648,12 @@ def dispatch(a):
 
 def parse(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('op',choices='review-status deliver sequence support-anchors native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
+    p.add_argument('op',choices='consistency continuity record-confirmations review-status deliver sequence support-anchors native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
     p.add_argument('step',nargs='?')
     p.add_argument('--root',default='.')
     p.add_argument('--manifest')
     p.add_argument('--science',action='store_true')
+    p.add_argument('--deterministic',action='store_true')
     p.add_argument('--reuse-native')
     p.add_argument('--parent-project')
     p.add_argument('--resume-existing',action='store_true')

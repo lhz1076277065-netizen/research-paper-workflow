@@ -1,4 +1,4 @@
-# Install and verify 4.6.2
+# Install and verify 4.7.0
 
 Use macOS or Linux. On Windows use WSL and run Codex as the same Linux user. Native Windows lacks the POSIX file locks used here. Installation requires Python 3.11+. Use Python 3.12 and Poppler for the complete research environment.
 
@@ -16,7 +16,7 @@ sh install.command
 sh install.command --check
 ```
 
-Expect `4.6.2 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
+Expect `4.7.0 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
 
 ## Prepare and use
 
@@ -33,3 +33,7 @@ W="$HOME/.agents/skills/research-paper-workflow/scripts/workflow.py"
 ```
 
 Status stops in uninitialized folders by design. From the package root run `python3 installation/test_install.py` for a sandbox installation test. Six independent reviews require independent host sessions. Keep manuscripts, identifying data, credentials and .research-v4 evidence private. Obtain explicit permission before publication, outreach or submission.
+
+## Continue an existing project
+
+Installation and inspection leave manuscripts untouched. Use `python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py continuity --root PROJECT` to inspect evidence. Only explicitly requested work may resume. Use the original directory and preserve prior reviews. A previously authorized final check after targeted clearance uses one remaining round. See the [continuation and evidence guide](../research-paper-workflow/references/upgrade47.md).

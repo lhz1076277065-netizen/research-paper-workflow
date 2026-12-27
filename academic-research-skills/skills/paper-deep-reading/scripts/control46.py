@@ -127,7 +127,7 @@ def command_result(op,obj):
     if op=='lookup' and not obj['publication']:return info
     if op in ('native-run','native-check') and not (isinstance(obj['calls'],list) and obj['calls'] and
             obj['status']=='executed' and all(isinstance(c,dict) and c.get('status')=='executed' for c in obj['calls'])):return info
-    if op=='deliver' and (obj['readiness'] is not True or obj['version'] not in ('4.6','4.6.0','4.6.1','4.6.2')):return info
+    if op=='deliver' and (obj['readiness'] is not True or obj['version'] not in ('4.6','4.6.0','4.6.1','4.6.2','4.7.0')):return info
     if op=='supervise':
         if 'review' in obj and (not isinstance(obj['review'],dict) or obj['review'].get('round_clear') is not True):return info
         if 'professional' in obj and (not isinstance(obj['professional'],dict) or not obj['professional'].get('steps')):return info

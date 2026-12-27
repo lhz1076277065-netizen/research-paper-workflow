@@ -6,7 +6,7 @@ from pathlib import Path
 import phase_control as P
 import independent as I
 from independent import require
-import frontier, panel, repair
+import frontier, panel, repair, research47
 import review46 as R
 
 WEIGHTS=(25,20,15,15,15,10)
@@ -17,9 +17,9 @@ def inside(folder,rel):
     require(p.is_relative_to(folder.resolve()) and p.is_file() and p.stat().st_size,'无有效成果 '+str(rel))
     return p
 
-def shortlist(folder):
+def shortlist(folder,minimum=2):
     rows=P.load(folder/'candidates.json')
-    require(isinstance(rows,list) and len(rows)>=2,'需比较多个可区分的方向')
+    require(isinstance(rows,list) and len(rows)>=minimum,'需比较多个可区分的方向')
     seen=set()
     for r in rows:
         require(all(isinstance(r.get(k),str) and r[k].strip() for k in ('id','question','value','novelty','counterevidence','test','venue','limits')),'缺比较依据')
@@ -59,7 +59,7 @@ def init(root,goal,minutes=None,src=None,final_scope=False):
         require(not (root/'.research-v4/project.json').exists(),'已有旧项目须先恢复，或指定新的独立验收目录')
         require(minutes is None or (minutes>0 and math.isfinite(minutes)),'预算无效')
         now=time.time()
-        state=dict(version='4.6.2',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
+        state=dict(version='4.7.0',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
                    created=now,deadline=now+minutes*60 if minutes else None,branches=[],history=[],
                    stage='review' if src else 'frontier',round=1,status='active',interventions=0,transferred=0,
                    unresolved=[],attempts={},final_scope=final_scope,scope='existing_manuscript' if src else 'autonomous_research')
@@ -208,7 +208,7 @@ def step(root,s):
     n=s['round']
     src=root/'snapshot' if n==1 else revision_folder(root,s,n-1)/'snapshot'
     current=root/s.get('review_parent',f'round{n}')
-    if stage=='final' and s.get('last_review'):
+    if stage in ('final','acceptance') and s.get('last_review'):
         src=revision_folder(root,s,n)/'snapshot'
         current=Path(s['last_review'])
     if stage in ('review','revision','recheck') and n>2:
@@ -227,9 +227,8 @@ def step(root,s):
             save(root,s,'retrieve')
             return
         rows=shortlist(folder)
-        P.save(root/'ranking.json',rows)
-        s.update(candidates=rows,frontier=str(folder),frontier_receipt=receipt)
-        save(root,s,'experiment')
+        research47.rank(root,s,folder,rows,receipt)
+        save(root,s,'experiment' if s['candidates'] else 'stopped')
     elif stage=='retrieve':
         import source_audit as A
         queries=P.load(root/'frontier/requests.json')
@@ -247,18 +246,33 @@ def step(root,s):
                       ['topic-novelty','literature-discovery'],{'search.json':root/'public-search.json'})
         require(folder,'仍无可用公开材料')
         rows=shortlist(folder)
-        P.save(root/'ranking.json',rows)
-        s.update(candidates=rows,frontier=str(folder))
-        save(root,s,'experiment')
+        receipt=P.load(root/'.receipts-retrieved/completed.json')
+        research47.rank(root,s,folder,rows,receipt)
+        save(root,s,'experiment' if s['candidates'] else 'stopped')
     elif stage=='experiment':
-        i=len(s['branches'])
+        prior=s.get('screening',{}).get('prior_branches',0)
+        i=len(s['branches'])-prior
         if i>=len(s['candidates']):
             s['status']='evidence_exhausted'
             return save(root,s,'stopped')
+        if not s.get('screening') and s.get('previous_version'):
+            # Do not retroactively change a completed study. Check only unstarted candidates.
+            require(not (root/('experiment'+str(i+1))).exists(),'检测到在途旧试验，先核实原始执行记录')
+            remaining=s['candidates'][i:]
+            P.save(root/'remaining47.json',remaining)
+            folder=worker(root,s,'screen47','对 remaining.json 中的候选补做设计预审，保留 id 和原问题。'+frontier.frontier_prompt(s['day'],s['goal']),
+                          ['topic-novelty','research-design'],{'remaining.json':root/'remaining47.json','previous':Path(s['frontier'])})
+            require(folder,'需补做预实验')
+            rows=shortlist(folder,minimum=1)
+            require({(x['id'],x['question']) for x in rows}=={(x['id'],x['question']) for x in remaining},'旧候选发生变化')
+            research47.rank(root,s,folder,rows,P.load(root/'.receipts-screen47/completed.json'))
+            s['screening']['prior_branches']=i
+            return save(root,s,'experiment' if s['candidates'] else 'stopped')
         choice=s['candidates'][i]
+        research47.frozen(root,s,choice)
         branch=dict(id=uuid.uuid4().hex,parent=s['branches'][-1]['id'] if i else None,question=choice['question'],candidate=choice['id'])
-        name='experiment'+str(i+1)
-        study=worker(root,s,name,'研究此问题：'+choice['question']+'''。先保存 plan.json（primary、falsifier、validation、exploratory、kind 和 science）。kind 为 quantitative 或 qualitative。science 含 claim、unit、independence、baseline、falsifier，五项须不同，说明主张、独立单位与依赖、最简单对照和可能推翻主张的结果。定量研究的 results/result.json 必须直接满足 science46.evaluate 的 science-results-1 模式，先读 verification46.md 与 science46.py，主设定及合理替代各含 label、estimate、baseline，记录方向、真实分组或样本依赖、复算层级、限制、独立复算值、容差和应失败负例。不得复制样例数值。只有非数值研究可用 science-qualitative-1 模式，explanation、rival、counterexample、limit 需分别给出可查依据和边界。高价值题目缺数据时先尝试多个公开来源、适用替代和最小反驳检验。请用终端分别运行 results/analysis.py 和 results/verify.py。定量与混合研究独立复算关键数字。纯非数值研究用脚本分别提取和追溯证据来源、原文及反例，保留对竞争解释的实质检验，不要求虚构估计量。存入 results/，有主结果 result.json、实施 analysis.py 和独立 verify.py。verification.json 记录 commands 命令数组、outcome、limits、independent_data（未见过的独立验证数据的相对文件数组，无则留空）。数据来源、早期探索及复用范围写明。保留所有失败与反例。禁止重新利用探索材料冒充独立验证。''',
+        name='experiment'+str(prior+i+1)
+        study=worker(root,s,name,'在 plan.json 写 candidate 为 '+choice['id']+'，kind 和 science 原样使用 input/candidates.json 中本项的 screen.kind 和 screen.plan。仅研究此问题：'+choice['question']+'''。先保存 plan.json（primary、falsifier、validation、exploratory、kind 和 science）。kind 为 quantitative 或 qualitative。science 含 claim、unit、independence、baseline、falsifier，五项须不同，说明主张、独立单位与依赖、最简单对照和可能推翻主张的结果。定量研究的 results/result.json 必须直接满足 science46.evaluate 的 science-results-1 模式，先读 verification46.md 与 science46.py，主设定及合理替代各含 label、estimate、baseline，记录方向、真实分组或样本依赖、复算层级、限制、独立复算值、容差和应失败负例。不得复制样例数值。只有非数值研究可用 science-qualitative-1 模式，explanation、rival、counterexample、limit 需分别给出可查依据和边界。高价值题目缺数据时先尝试多个公开来源、适用替代和最小反驳检验。请用两个独立终端命令 python3 results/analysis.py 和 python3 results/verify.py 直接运行。定量与混合研究独立复算关键数字。纯非数值研究用脚本分别提取和追溯证据来源、原文及反例，保留对竞争解释的实质检验，不要求虚构估计量。存入 results/，有主结果 result.json、实施 analysis.py 和独立 verify.py。verification.json 记录 commands 命令数组、outcome、limits、independent_data（未见过的独立验证数据的相对文件数组，无则留空）。数据来源、早期探索及复用范围写明。保留所有失败与反例。禁止重新利用探索材料冒充独立验证。''',
                 ['research-design','data-discovery','data-preparation','analysis-execution','robustness-reproducibility'],{'input':Path(s['frontier'])})
         if not study:
             reason=P.load(root/name/'blocked.json')
@@ -267,21 +281,20 @@ def step(root,s):
             s['branches'].append(branch)
             return save(root,s,'experiment')
         plan=inside(study,'plan.json')
+        research47.validate_choice(choice,P.load(plan))
         for f in ['results/analysis.py','results/verify.py','results/result.json','verification.json']:inside(study,f)
         require(I.sha(study/'results/analysis.py')!=I.sha(study/'results/verify.py'),'复算代码重复')
         proof=P.load(study/'verification.json')
         require(all(P.load(plan).get(k) for k in ('primary','falsifier','validation')),'缺少预先确定的判别标准')
         receipt=P.load(root/('.receipts-'+name)/'completed.json')
-        require(I.sha(receipt['log'])==receipt['log_sha'],'执行记录发生变化')
-        with Path(receipt['log']).open() as stream:
-            raw=[json.loads(line).get('item',{}) for line in stream if line.strip().startswith('{')]
-        success='\n'.join(item.get('command','') for item in raw if item.get('type')=='command_execution' and item.get('exit_code')==0)
-        require(all(script in success for script in ('analysis.py','verify.py')),'缺主分析或独立复算成功的真实命令')
-        require(len(proof['commands'])>=2 and proof['outcome'] and proof['limits'],'缺真实执行证据')
+        require(all(research47.executed(receipt,'results/'+f+'.py') for f in ('analysis','verify')),
+                '缺主分析或独立复算成功的真实命令')
+        branch.update(receipt=I.sha(root/('.receipts-'+name)/'completed.json'),verification=I.sha(study/'verification.json'))
+        require(isinstance(proof['commands'],list) and len(proof['commands'])>=2 and proof['outcome'] and proof['limits'],'缺真实执行证据')
         trials=set(panel.manifest(Path(s['frontier'])).values())
         for f in proof.get('independent_data',[]):require(I.sha(inside(study,f)) not in trials,'发现数据不可作为独立验证')
         require(plan.stat().st_mtime_ns<=(study/'results/result.json').stat().st_mtime_ns,'检验计划需先于主结果')
-        if s.get('version') in ('4.6.0','4.6.1','4.6.2'):
+        if s.get('version') in ('4.6.0','4.6.1','4.6.2','4.7.0'):
             decision=experiment_check(P.load(plan),P.load(study/'results/result.json'))
             P.save(study/'limitations.json',decision)
             branch['science']=decision
@@ -307,8 +320,11 @@ def step(root,s):
                     (P.load(inside(folder,'snapshot/venue.json')).get('study_kind')=='qualitative'),'写作不得替换研究类型')
         folder=bounded_snapshot(root,s,folder)
         ensurecopy(folder/'snapshot',root/'snapshot')
+        s['authored_snapshot']=panel.manifest(root/'snapshot')
         save(root,s,'review')
     elif stage=='review':
+        expected=s.get('input') or s.get('authored_snapshot')
+        require(not expected or expected==panel.manifest(src),'首审前原稿或附件已变')
         receipts=panel.review(src,current,seconds=seconds,stop=stopped)
         panel.sealed(current,src)
         ledger=s.setdefault('review_ledger',{})
@@ -410,6 +426,8 @@ def step(root,s):
         remaining=R.actionable(pending)
         s['last_review']=str(follow)
         s['review_rounds_used']=n
+        if not pending and not panel.final_scope(target) and s.get('final_scope') and n<2:
+            return save(root,s,'acceptance')
         if not pending and panel.final_scope(target,snapshot):
             assessment=R.summarize(list(reversed(panel.review_chain(follow)['rounds'])),updated/'paper.docx')
             if assessment['review_ready']:
@@ -429,12 +447,28 @@ def step(root,s):
         s['review_tasks_sha']=I.sha(follow/'issues.json')
         s['round']=n+1
         save(root,s,'revision')
+    elif stage=='acceptance':
+        require(s.get('final_scope') is True and s.get('last_review') and
+                not (s.get('author_pending') or s.get('unresolved') or s.get('release_hold')),
+                '缺完整验收授权或仍有未决条件')
+        follow=root/'recheck2'
+        if s.get('review_rounds_used',n)>=2:
+            book=root/'.rpw-review-budget.json'
+            if not book.is_file() or str(follow) not in P.load(book):raise panel.ReviewHold('复审额度已用尽')
+        result=panel.complete_same_version(current,src,follow,authorized=s['final_scope'],seconds=seconds,stop=stopped)
+        audit=result['review_status']
+        s.update(last_review=str(follow),review_rounds_used=2,unresolved=audit['unresolved'],
+                 author_pending=audit['author_items'])
+        if audit['review_ready']:return save(root,s,'final')
+        s.update(status='review_limit',last_error=str(audit['problems'] or audit['latest']['roles']))
+        return save(root,s,'stopped')
     elif stage=='final':
         require(not s['unresolved'] and not any(x['mandatory'] and x['status'] not in ('fixed','rebutted')
             for x in s.get('review_ledger',{}).values()),'发现尚未逐项复核的意见')
+        require(panel.manifest(src)==P.load(current/'snapshot.json'),'审后稿件或附件已变，不能进入终检')
         panel.verify_submission(current,src/'paper.docx')
         metadata=repair.audit(src/'paper.docx',root/f'final{n}')
-        audit=worker(root,s,f'terminal{n}',f'''针对 input/paper.docx 独立执行终稿核查。在本目录的子目录 audit 建立仅 citation-audit 的独立项目。使用 {ROOT}/scripts/workflow.py 的 init、begin、finish、check 命令。打开并逐条核实原文，严格按 publication-check.md 执行，不得上传整稿。把本次 finish.json 相对路径填入 verdict.json 的 citation_receipt。在本 terminal 工作目录内另建独立期刊核验目录，按 V4.6 workflow.py init --steps journal-intelligence、begin journal-intelligence、finish 和 check 流程联网打开官方公开 URL，重新核对实际目标刊、文章类型、AI 限制、费用、栏目、特刊范围、邀请限制、日期和资格。在 verdict.json 增加 venue_receipt，值为相对于本 terminal 根目录、指向这次 journal-intelligence 核验 finish.json 的文件路径。无法核验则保留 unverified 和具体缺口。只核验公开规则，禁止进入投稿系统。把核验依据和证据记录到 venue.md，verdict.json 的 venue_status 填 eligible、unverified 或 ineligible。保持原稿不可变，缺证据写明限制。''',
+        audit=worker(root,s,f'terminal{n}',f'''针对 input/paper.docx 独立执行终稿核查。先读 {ROOT}/references/upgrade47.md，按其中的一致性协议在本目录生成 consistency.json，在 verdict.json 的 material_conflicts 数组记录所有仍未解决的材料差异和位置，确无差异填空数组，逐项比对所有材料，运行 consistency --root input --manifest consistency.json。在本目录的子目录 audit 建立仅 citation-audit 的独立项目。使用 {ROOT}/scripts/workflow.py 的 init、begin、finish、check 命令。打开并逐条核实原文，严格按 publication-check.md 执行，不得上传整稿。把本次 finish.json 相对路径填入 verdict.json 的 citation_receipt。在本 terminal 工作目录内另建独立期刊核验目录，按当前 workflow.py init --steps journal-intelligence、begin journal-intelligence、finish 和 check 流程联网打开官方公开 URL，重新核对实际目标刊、文章类型、AI 限制、费用、栏目、特刊范围、邀请限制、日期和资格。在 verdict.json 增加 venue_receipt，值为相对于本 terminal 根目录、指向这次 journal-intelligence 核验 finish.json 的文件路径。无法核验则保留 unverified 和具体缺口。只核验公开规则，禁止进入投稿系统。把核验依据和证据记录到 venue.md，verdict.json 的 venue_status 填 eligible、unverified 或 ineligible。保持原稿不可变，缺证据写明限制。''',
                      ['citation-audit','journal-intelligence','submission-packaging'],{'input':src,'metadata.json':root/f'final{n}/audit.json'})
         require(audit,'终稿证据不充分')
         decision=P.load(inside(audit,'verdict.json'))
@@ -461,12 +495,17 @@ def step(root,s):
 
 def run(root,goal=None,minutes=None,src=None,once=False):
     root=Path(root).resolve()
+    if (root/'autonomy.json').is_file():
+        previous=P.load(root/'autonomy.json')
+        if previous.get('version')!='4.7.0':return dict(previous,status='resume_required')
     init(root,goal,minutes,src)
     with (root/'scheduler.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         while True:
             s=P.load(root/'autonomy.json')
             if s['status']!='active':return s
+            if s.get('version')!='4.7.0':
+                return dict(s,status='resume_required')
             reason=stop(root,s)
             if reason:
                 s['pause_reason']=reason
@@ -489,7 +528,7 @@ def run(root,goal=None,minutes=None,src=None,once=False):
                     key=old+':'+str(s['round'])
                     s['attempts'][key]=s['attempts'].get(key,0)+1
                     s['last_error']=str(e)
-                    if old in ('review','recheck') or s['attempts'][key]>=3:s['status']='needs_recovery'
+                    if old in ('review','recheck','acceptance') or s['attempts'][key]>=3:s['status']='needs_recovery'
                 P.save(root/'autonomy.json',s)
                 if not once and s['status']=='active' and not stop(root,s):
                     time.sleep(2)
@@ -504,12 +543,17 @@ def next_actions(root,s):
 def dispatch(a):
     import recovery44
     root=Path(a.root).resolve()
-    if a.op=='watch':return recovery44.install(root)
+    if a.op=='watch':
+        require(P.load(root/'autonomy.json').get('version')=='4.7.0','旧项目需先明确恢复')
+        return recovery44.install(root)
     if a.op=='unwatch':return recovery44.remove(root)
     if a.op=='auto':
         if not a.snapshot and not (root/'autonomy.json').is_file() and root.is_dir() and any(root.iterdir()):
             raise ValueError('当前目录非空。先核对已有项目并续作，新研究请用 --root 指定独立空目录')
         s=init(root,a.goal,a.minutes,Path(a.snapshot).resolve() if a.snapshot else None,final_scope=getattr(a,'final_scope',False))
+        if s['version']!='4.7.0':
+            require(not a.watch,'旧项目需明确恢复后才能启用后台调度')
+            return dict(project=str(root),status='resume_required',stage=s['stage'],next=['resume'])
         if a.watch:
             return dict(project=str(root),**recovery44.install(root))
     else:
@@ -518,10 +562,19 @@ def dispatch(a):
             (root/'PAUSE').touch()
             return dict(paused=str(root))
         if a.op=='resume':
-            if (root/'PAUSE').exists():(root/'PAUSE').rename(root/('pause-'+uuid.uuid4().hex))
-            with P.locked(root/'autonomy.json'):
+            import continuity47
+            with (root/'scheduler.lock').open('a') as lock, P.locked(root/'autonomy.json'):
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 state=P.load(root/'autonomy.json')
-                if state['status']=='needs_recovery':
+                report=continuity47.adopt(root,state)
+                if getattr(a,'final_scope',False):
+                    state['final_scope']=True
+                if (state.get('final_scope') and state['status']=='targeted_review_complete'
+                        and state.get('last_review') and state.get('review_rounds_used',state['round'])<2
+                        and not (state.get('author_pending') or state.get('unresolved') or state.get('release_hold'))):
+                    state.update(status='active',stage='acceptance')
+                    P.save(root/'autonomy.json',state)
+                elif state['status']=='needs_recovery':
                     state.update(status='active',attempts={})
                     P.save(root/'autonomy.json',state)
                 elif state['status']=='needs_evidence' and state['stage']=='recheck':
@@ -537,6 +590,8 @@ def dispatch(a):
                     state['status']='active'
                     state.pop('release_hold',None)
                     P.save(root/'autonomy.json',state)
+                P.save(root/'autonomy.json',state)
+                if (root/'PAUSE').exists():(root/'PAUSE').rename(root/('pause-'+uuid.uuid4().hex))
     state=run(root,once=a.once or a.op=='tick')
-    return dict(project=str(root),status=state['status'],stage=state['stage'],reason=stop(root,state) or state.get('release_hold',{}).get('reason'),
+    return dict(project=str(root),continuity=report if a.op=='resume' else None,status=state['status'],stage=state['stage'],reason=stop(root,state) or state.get('release_hold',{}).get('reason'),
                 next=next_actions(root,state),last_error=state.get('last_error'),round=state['round'])

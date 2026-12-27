@@ -28,3 +28,5 @@ w run 能力 --script 实施.py --verify 复核.py --output 新结果.json。引
 缺资源优先恢复固定版本，自动尝试库内候选。方法不适配时核对全部候选并记录差距。begin 加 --extension 扩展.json，字段 examined 为候选入口 ID 到原文摘录的映射，gap 为能力缺口，source 为真实外部来源及版本，equivalence 为等效验证标准，implementation 为含 path 和 sha256 的实现文件记录。运行时绑定实现、复核结果，不能只说明更换理由。仓库下载失败不等于方法不适用。用户限定来源时遵从原限制。
 
 理论推导或文本分析在 begin 提供 --profile 任务.json 与 --source 已核对入口ID。使用 research_router.py 的 service 与 facts 表明真实材料类型，如 interpret 与 has_primary_sources。只对有材料的非数值工作放行指引模式。不得用它替代统计运算。明确指定来源时检查返回的 repo 与来源，替换前核对用户限制。
+
+可复现的本地计算在首次 run 就按[确定性复用](upgrade47.md)登记。缺输入、产物、依赖或执行证据时不能按缓存通过。

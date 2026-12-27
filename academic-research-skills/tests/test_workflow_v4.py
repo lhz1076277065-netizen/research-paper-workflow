@@ -48,7 +48,7 @@ class Project(unittest.TestCase):
         if k in ('analysis-execution','robustness-reproducibility'):
             extra=('--input',self.evidence,*extra)
         return self.call('begin',k,'--task',self.task,'--input',self.data,*extra)
-    def run_job(self,k,output,wrong=False):
+    def run_job(self,k,output,wrong=False,deterministic=False):
         main=self.root/(k+'.py')
         verify=self.root/(k+'-verify.py')
         main.write_text("""import statistics,sys,pathlib,json
@@ -66,7 +66,23 @@ print(json.dumps({'passed':True,'outputs':[hashlib.sha256(data).hexdigest()]}))
 """)
         if wrong:
             verify.write_text('print("{}")')
-        return self.call('run',k,'--script',main,'--verify',verify,'--output',output)
+        return self.call('run',k,'--script',main,'--verify',verify,'--output',output,*(['--deterministic'] if deterministic else []))
+
+    def test_reuse_verified_execution(self):
+        k='data-preparation'
+        self.init(k)
+        self.begin(k)
+        out=self.root/'result.txt'
+        original=self.run_job(k,out,deterministic=True)
+        with patch.object(W.P,'run',side_effect=AssertionError('duplicate execution')):
+            reused=self.run_job(k,out,deterministic=True)
+            self.assertTrue(reused['reused'])
+            self.assertEqual(reused['new_processes'],0)
+            self.assertEqual(original['attempt'],reused['attempt'])
+            with self.assertRaises(ValueError):self.run_job(k,out,wrong=True,deterministic=True)
+            out.write_text('changed')
+            with self.assertRaises(ValueError):self.run_job(k,out,deterministic=True)
+
     def report(self,info,out):
         p=Path(info['report'])
         w=W.C.load(p)

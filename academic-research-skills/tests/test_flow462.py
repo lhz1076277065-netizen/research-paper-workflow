@@ -52,13 +52,13 @@ class GeneralWorkflow(unittest.TestCase):
             events.append(dict(type='item.completed',item=dict(type='command_execution',command=cmd,exit_code=0,aggregated_output=content)))
         events.extend([dict(type='item.completed',item=dict(type='agent_message',text=body)),dict(type='turn.completed')])
         log.write_text(''.join(json.dumps(x)+'\n' for x in events))
-        n=3 if task.exists() else 1
+        n=5 if folder.parent.name=='recheck2' else 3 if task.exists() else 1
         result=dict(thread=tid,report=str(output),digest=I.sha(output),log=str(log),log_sha=I.sha(log),
                     prompt=I.sha(promptfile),started=n,ended=n+1)
         P.save(rec/'completed.json',result)
         return result
 
-    def simulate(self,final,missing=False,same=False):
+    def simulate(self,final,missing=False,same=False,upgrade=False,interrupted=False,concurrent=False):
         self.missing=missing
         job=self.base/'job'
         state=autonomy.init(job,'fixture',src=self.src,final_scope=final)
@@ -86,6 +86,71 @@ class GeneralWorkflow(unittest.TestCase):
             follow=job/'recheck1'
             word=new/'snapshot/paper.docx'
             report=R.summarize([job/'round1',follow],word)
+            if upgrade:
+                self.assertEqual(state['status'],'targeted_review_complete')
+                self.assertFalse(report['review_ready'])
+                end=job/'recheck2'
+                with self.assertRaises(ValueError):
+                    panel.complete_same_version(follow,word.parent,end)
+                other=self.base/'separate'
+                autonomy.init(other,'second study')
+                with self.assertRaises(ValueError):
+                    panel.complete_same_version(follow,word.parent,other/'end',authorized=True)
+                (job/'PAUSE').touch()
+                with self.assertRaises(panel.ReviewHold):
+                    panel.complete_same_version(follow,word.parent,end,authorized=True)
+                (job/'PAUSE').unlink()
+                extra=word.parent/'support'
+                extra.mkdir()
+                (extra/'changed.txt').write_text('new')
+                with self.assertRaises(panel.ReviewHold):
+                    panel.complete_same_version(follow,word.parent,end,authorized=True)
+                (extra/'changed.txt').unlink()
+                self.assertEqual(child.call_count,7)
+                options=workflow.parse(['resume','--root',str(job),'--once','--final-scope'])
+                state.update(version='4.6.2',final_scope=True)
+                state.pop('review_rounds_used',None)
+                P.save(job/'autonomy.json',state)
+                options=workflow.parse(['resume','--root',str(job),'--once'])
+                if interrupted:
+                    def fail_one(folder,*args,**kwargs):
+                        if folder.name=='field':raise OSError('simulated interruption before launch')
+                        return self.fake(folder,*args,**kwargs)
+                    child.side_effect=fail_one
+                    result=workflow.main(options)
+                    self.assertEqual(result['status'],'needs_recovery',result)
+                    self.assertEqual(len(P.load(job/'.rpw-review-budget.json')),3)
+                    child.side_effect=self.fake
+                if concurrent:
+                    from concurrent.futures import ThreadPoolExecutor
+                    def finish(_):
+                        return panel.complete_same_version(follow,word.parent,end,authorized=True)
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        reports=list(pool.map(finish,range(2)))
+                    self.assertTrue(all(r['review_status']['review_ready'] for r in reports))
+                    self.assertEqual(child.call_count,13)
+                    self.assertEqual(len(P.load(job/'.rpw-review-budget.json')),3)
+                    return
+                response=workflow.main(options)
+                self.assertEqual(response['stage'],'final',response)
+                self.assertEqual(len(list((job/'.rpw-history').glob('*.json'))),1)
+                if interrupted:
+                    self.assertEqual(child.call_count,14)
+                    self.assertEqual(child.call_args.args[0].name,'field')
+                    self.assertTrue(panel.complete_same_version(follow,word.parent,end,authorized=True)['review_status']['review_ready'])
+                    self.assertEqual(child.call_count,14)
+                    return
+                self.assertEqual(child.call_count,13)
+                latest=P.load(job/'autonomy.json')
+                self.assertEqual(latest['review_rounds_used'],2)
+                self.assertFalse(panel.verify_submission(end,word)['publication_authorized'])
+                same=panel.complete_same_version(follow,word.parent,end,authorized=True)
+                self.assertTrue(same['review_status']['review_ready'])
+                with self.assertRaises(panel.ReviewHold):
+                    panel.complete_same_version(follow,word.parent,job/'again',authorized=True)
+                self.assertEqual(child.call_count,13)
+                self.assertEqual(len(P.load(job/'.rpw-review-budget.json')),3)
+                return
             if final and not missing:
                 self.assertTrue(report['review_ready'],report['problems'])
                 self.assertEqual(state['stage'],'final')
@@ -99,6 +164,9 @@ class GeneralWorkflow(unittest.TestCase):
             P.save(follow/'methods/followup.json',[])
             with self.assertRaises(ValueError):panel.review_chain(follow)
 
+    def test_concurrent_same_version(self):self.simulate(False,upgrade=True,concurrent=True)
+    def test_resume_missing_seat(self):self.simulate(False,upgrade=True,interrupted=True)
+    def test_escalate_signed_targeted_once(self):self.simulate(False,upgrade=True)
     def test_same_version_full_scope_can_finish(self):self.simulate(True)
     def test_missing_final_attestation(self):self.simulate(True,True)
     def test_identical_evidence_stops_before_spending(self):self.simulate(False,same=True)

@@ -128,6 +128,54 @@ def _older_panels(scope):
             yield here/'frozen.json'
             dirs[:]=[]
 
+def completion_request(parent, snapshot):
+    """Expand scope once after a signed targeted pass. Never synthesize findings."""
+    parent=Path(parent).resolve()
+    seal=P.load(parent/'frozen.json')
+    if (seal.get('first_round') is not False or not seal.get('round_clear')
+            or final_scope(P.load(parent/'assignments.json')) or not snapshot.get('paper.docx')
+            or P.load(parent/'snapshot.json')!=snapshot):
+        raise ReviewHold('只能从已通过的定向复审转到同版整稿验收')
+    initial=Path(P.load(parent/'review-lineage.json')['parent']).resolve()
+    if not P.load(initial/'frozen.json').get('first_round'):
+        raise ReviewHold('同版终稿核查前仅允许一次定向复审')
+    lineage=review_chain(parent)
+    if len(lineage['rounds'])!=2:
+        raise ReviewHold('同版验收须保留六席首审和一轮定向复审的完整记录')
+    summary=R.summarize(list(reversed(lineage['rounds'])),parent/'editor/input/paper.docx')
+    if (summary['unresolved'] or summary['evidence_problems'] or not summary['current_paper_match']
+            or not any(row.get('closed_by') for row in summary['issues']+summary['clarifications'])):
+        raise ReviewHold('仍缺逐项签回、作者确认、材料或独立审阅证据')
+    return {role:[dict(scope='current_manuscript',role=role,word=snapshot['paper.docx'],
+                       after_targeted=I.sha(parent/'frozen.json'))] for role in SEATS}
+
+
+def complete_same_version(parent,src,root,*,authorized=False,parallel=3,seconds=1800,stop=None):
+    import professional_flow as flow
+    parent,src,root=(Path(p).resolve() for p in (parent,src,root))
+    require(authorized is True,'缺完整终稿验收授权')
+    require(not root.is_relative_to(src) and not root.is_relative_to(parent)
+            and not parent.is_relative_to(root),'必须使用独立的终稿复审目录')
+    if (stop and stop()) or (_scope(parent)/'PAUSE').exists():
+        raise ReviewHold('项目已暂停，未派发')
+    owner=next((p for p in (root,*root.parents) if (p/'autonomy.json').exists()
+                or (p/'.research-v4/project.json').exists()),None)
+    require(owner is None or owner==_scope(parent),'同版验收目录属于其他项目')
+    tasks=completion_request(parent,manifest(src))
+    root.mkdir(exist_ok=True,parents=True)
+    with P.locked(root/'prepare'):
+        target=root/'acceptance-target.json'
+        if target.exists():require(P.load(target)==tasks,'验收版本已变')
+        else:flow.save_new(target,tasks)
+        link=root/'review-lineage.json'
+        mapping=dict(parent=str(parent),seal=flow.ref(parent/'frozen.json'),source=flow.ref(target))
+        if link.exists():require(P.load(link)==mapping,'验收须沿用原来的审稿链')
+        else:flow.save_new(link,mapping)
+    result=review(src,root,parallel,seconds,tasks,stop)
+    history=review_chain(root)
+    return dict(result,review_status=R.summarize(list(reversed(history['rounds'])),src/'paper.docx'))
+
+
 def validate_changes(parent,snapshot,tasks,*,whole=False,source=None):
     """Read the bound history before spending a review slot."""
     lineage=review_chain(parent)
@@ -187,7 +235,10 @@ def reserve(src,root,target,*,check_only=False):
         require(Path(mapping['seal']['path']).resolve()==parent/'frozen.json' and
                 P.load(mapping['source']['path'])==target,'复审清单或父轮与来源不一致')
         assigned={k:v[:-1] for k,v in target.items() if len(v)>1} if whole else target
-        validate_changes(parent,manifest(Path(src)),assigned,whole=whole,source=src)
+        if whole and not assigned:
+            require(target==completion_request(parent,manifest(Path(src))),'同版验收须绑定实际定向复审')
+        else:
+            validate_changes(parent,manifest(Path(src)),assigned,whole=whole,source=src)
     if target is not None and not final_scope(target) and (not target or not all(k in SEATS and R.has_work(v) for k,v in target.items())):
         raise ReviewHold('复审只派有实质变化且可核验的席位，移除仅作者确认、未处理或建议事项')
     proof=I.hashlib.sha256(json.dumps([manifest(Path(src)),target],sort_keys=True).encode()).hexdigest()
@@ -221,6 +272,20 @@ def reserve(src,root,target,*,check_only=False):
 def review(src,root,parallel=3,seconds=1800,target=None,stop=None):
     root=Path(root).resolve()
     require(not root.is_relative_to(Path(src).resolve()),'输出目录不能位于净稿目录内')
+    scope=_scope(root)
+    def halted():
+        if (scope/'PAUSE').exists() or (stop and stop()):return True
+        if (scope/'autonomy.json').exists():
+            state=P.load(scope/'autonomy.json')
+            if state.get('deadline') and time.time()>=state['deadline']:return True
+            if state.get('status') in ('paused','cancelled'):return True
+        return False
+    if halted():raise ReviewHold('暂停或超出授权，未派发')
+    # One writer per round. A second caller reads the seal, never starts a second panel.
+    with P.locked(root/'dispatch'):
+        return _review(src,root,parallel,seconds,target,halted)
+
+def _review(src,root,parallel,seconds,target,stop):
     if not (root/'frozen.json').is_file():
         require(target is None or isinstance(target,dict) and bool(target),'缺复审任务')
         require(target is None or (root/'review-lineage.json').is_file(),'复审必须关联前轮')
@@ -252,6 +317,7 @@ def review(src,root,parallel=3,seconds=1800,target=None,stop=None):
                 P.save(assignment,target)
     else:
         require(not (root/'assignments.json').exists(),'复审目录不能用作首轮')
+    if stop():raise ReviewHold('暂停或超出授权，未派发')
     reserve(src,root,target)
     deadline=time.time()+seconds
     def work(role):
@@ -260,6 +326,11 @@ def review(src,root,parallel=3,seconds=1800,target=None,stop=None):
             context=root/role/'followup.json'
             if context.exists():require(P.load(context)==target[role],'复审输入有改动')
             else:P.save(context,target[role])
+        done=root/('.receipts-'+role)/'completed.json'
+        if done.exists():
+            receipt=validate(root,[role])[role]
+            require(prompt_matches(receipt['prompt'],role,target),'已有席位并非本次任务')
+            return receipt
         return I.child(root/role,prompt(role,target),max(1,deadline-time.time()),stop)
     errors={}
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(3,max(1,parallel))) as pool:
@@ -372,4 +443,7 @@ def review_chain(root):
         tasks=P.load(path/'assignments.json')
         require(record.get('assignments_sha256') and P.load(link['source']['path'])==tasks,'前一轮任务与实际复审不一致')
         require(all(prompt_matches(r['prompt'],k,tasks) for k,r in seats.items()),'复审指令不符')
+        if final_scope(tasks) and all(len(rows)==1 for rows in tasks.values()):
+            require(tasks==completion_request(parent,P.load(path/'snapshot.json')),
+                    '同版整稿验收与前轮凭据不符')
         path=parent

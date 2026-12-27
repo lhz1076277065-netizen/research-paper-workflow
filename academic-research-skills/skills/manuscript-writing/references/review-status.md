@@ -17,3 +17,5 @@ python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py review-s
 4. 只根据已有同版验收记录、作者条件、引用、期刊资格和材料判断可投性。缺证据不能宣布可投。此命令不生成交付凭据，不进入投稿系统。需进一步执行时另按[审稿额度与停止条件](autonomy.md)办理。
 
 The inventory reports existing evidence only. It neither initiates reviews nor authorizes submission.
+
+每篇的 continuity 仅按观察到的历次记录统计消耗和缺口。跨版本或历史超额照实显示，剩余额度以原项目实际回执和预留记录核准。查询不会迁移、恢复或派审。
