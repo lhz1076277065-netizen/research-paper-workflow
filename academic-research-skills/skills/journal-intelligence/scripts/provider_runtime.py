@@ -19,7 +19,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-VERSION = '4.7.0'
+VERSION = '4.8.0'
 
 class ContractError(ValueError):
     pass

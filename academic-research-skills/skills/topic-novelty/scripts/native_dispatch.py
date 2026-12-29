@@ -72,7 +72,7 @@ def plan(role,paths):
         if invalid:raise ValueError(invalid[0]['reason'])
         return _plan(role,paths,meta,views)
 
-def _plan(role,paths,meta=None,views=None):
+def _plan(role,paths,meta=None,views=None,modern=True):
     # meta=None is the immutable v4.5 planning rule for historical receipts.
     jobs=[];all_roles=role=='paper-audit'
     def add(tool,*args):jobs.append(dict(tool=tool,path=str(p),args=list(args)))
@@ -80,6 +80,9 @@ def _plan(role,paths,meta=None,views=None):
         suffix=p.suffix.lower()
         if meta is not None and (p not in meta or meta[p]['purpose']=='source'):
             continue
+        kind=meta[p]['purpose'] if meta is not None else None
+        if modern and kind in ('preview','portrait'):continue
+        if modern and suffix in ('.eps','.svg') and (all_roles or role in VIS):add('check_figure')
         if p.name=='panel-layout.json' and (all_roles or role in VIS):add('audit_panel_alignment')
         if p.name=='results_validation.md':
             add('results_validation_check')
@@ -117,7 +120,11 @@ def _plan(role,paths,meta=None,views=None):
             add('check_figure');add('image_inspector')
 
         if suffix=='.pdf' and (all_roles or role in VIS|{'journal-intelligence'}):
-            if re.search(r'(?i)fig|figure|图',p.stem):add('check_figure');add('audit_pdf_text');add('visual_qa');add('validate_format')
+            named=re.search(r'(?i)(?:^|[\W_])(?:fig(?:ure)?s?|panel|plot|chart|graph)(?=$|[\W_\d]|s?\d)|图',p.stem)
+            selected=(kind=='figure' or (not meta[p].get('sidecar_sha256') and
+                      (named or role=='scientific-visualization' and not V.SENSITIVE.search(p.stem)
+                       and not re.fullmatch('config|response|proof|supplement',p.stem,re.I)))) if modern and meta is not None else re.search(r'(?i)fig|figure|图',p.stem)
+            if selected:add('check_figure');add('audit_pdf_text');add('visual_qa');add('validate_format')
             else:add('validate_format')
         if suffix in ('.py','.r') and (role=='scientific-visualization' or (all_roles and re.search('plot|figure|draw',p.stem,re.I))):add('validate_figure')
         if p.name=='public-query.json' and (all_roles or role in {'literature-discovery','topic-novelty','citation-audit'}):
@@ -351,20 +358,20 @@ def verify(receipt,role,paths,step=None,cache=CACHE):
     manifest=Path(receipt['path'])
     data=C.load(manifest)
     paths=list(paths)
-    need(data['policy'] in ('native-first-1','native-first-2','native-first-3','native-first-4',V.POLICY),'未知原生规则')
+    need(data['policy'] in ('native-first-1','native-first-2','native-first-3','native-first-4',*V.TYPED),'未知原生规则')
     need(data['step']==step and data['role']==role and data['inputs']==[F.ref(p) for p in paths],'输入或步骤已改变')
     with tempfile.TemporaryDirectory() as tmp:
         views={}
-        if data['policy']==V.POLICY:
+        if data['policy'] in V.TYPED:
             if data['errors']:raise ValueError('原生隔离或执行失败 '+str(data['errors'][0]['reason'])+' '+str(manifest))
             meta,views,invalid=V.inspect(paths,role,Path(tmp),role=='paper-audit' or role in DATA)
             need(not invalid and list(meta.values())==data['materials'],'用途、字段或运行材料被更改')
-            jobs=_plan(role,paths,meta,views)
+            jobs=_plan(role,paths,meta,views,modern=data["policy"]==V.POLICY)
             need(data['new_processes']==(0 if data.get('origin') else len(data['calls'])),'计划缺失或实际新进程数不一致')
         else:
-            jobs=_plan(role,paths)
+            jobs=_plan(role,paths,modern=False)
         need(len(jobs)==len(data['calls']) and data['status']==('executed' if jobs else 'not_applicable'),'计划缺失或运行失败 '+str(manifest))
-        if data.get('origin') and data['policy']==V.POLICY:
+        if data.get('origin') and data['policy'] in V.TYPED:
             need(data['runtime']==_runtime(),'复用环境已变')
             origin=_reuse_origin(data['origin'],data,jobs,cache,views)
             need(origin and origin['calls']==data['calls'],'复用的执行文件、依赖或证据已变')
@@ -375,8 +382,8 @@ def verify(receipt,role,paths,step=None,cache=CACHE):
 
 def _verify_one(data,manifest,cache,i,job,item,views,original=None):
     mode=data['policy']
-    recent=mode in ('native-first-4',V.POLICY)
-    reviewed=mode in ('native-first-3','native-first-4',V.POLICY)
+    recent=mode in ('native-first-4',*V.TYPED)
+    reviewed=mode in ('native-first-3','native-first-4',*V.TYPED)
     F.verify(item['record'])
     d=manifest.parent/f"{i+1:03}-{job['tool']}"
     need(Path(item['record']['path'])==d/'process.json','调用目录错配')
@@ -384,7 +391,7 @@ def _verify_one(data,manifest,cache,i,job,item,views,original=None):
     name=job['tool']
     if recent:
         need(info['diagnostics']==item['diagnostics']==Review.triage(name,d,info['status']),'诊断与日志不符')
-    if mode==V.POLICY:
+    if mode in V.TYPED:
         need(item['outcome']==info['outcome']==V.outcome(name,info['exit'],info['status']),'子进程结果不符')
     cap,script,pin=resolve(name,cache)
     src=original or F.ref(job['path'])
@@ -426,7 +433,7 @@ def profile_records(start):
     ref0=v.get('native_first')
     if not ref0 or not v.get('native'):return None
     F.verify(ref0)
-    if C.load(ref0['path']).get('policy')!=V.POLICY:return None
+    if C.load(ref0['path']).get('policy') not in V.TYPED:return None
     r=verify(ref0,start['capability'],[x['path'] for x in start['inputs']],start['id'],v['cache'])
     done={}
     for call in r['calls']:
@@ -464,7 +471,7 @@ def complete(start,outputs,current,previous=None):
     calls=before['calls']+result['calls']
     summary=dict(input=v['native_first'],output=after,count=len(calls),findings=sum(c['status']=='findings' for c in calls),
                  repositories=sorted(set(c['repo'] for c in calls)),scientific_validity_certified=False)
-    if result['policy']==V.POLICY:
+    if result['policy'] in V.TYPED:
         total=before.get('new_processes',len(before['calls']))+result['new_processes']
         summary.update(new_processes=total,reused_checks=len(calls)-total)
     return summary
@@ -478,7 +485,7 @@ def boundary(folder,paths,step,previous=None):
     verify(receipt,'paper-audit',paths,step)
     return receipt
 
-def materials(root):
+def materials(root,modern=True):
     root=Path(root)
     if root.is_file():return [root]
     files=[]
@@ -486,6 +493,8 @@ def materials(root):
         relative=p.relative_to(root)
         if any(k.startswith('.') or k in ('node_modules','__pycache__','archives') for k in relative.parts):continue
         if p.is_symlink() or not p.is_file() or not p.stat().st_size:continue
+        if modern and p.suffix.lower() in ('.svg','.eps'):
+            files.append(p);continue
         if p.suffix.lower() in ('.csv','.tsv','.png','.jpeg','.jpg','.tif','.tiff','.pdf','.docx','.bib','.md','.txt'):
             if (p.suffix.lower() in ('.txt','.md') and p.stem.lower() not in ('paper','manuscript','draft','article')):continue
             if p.suffix.lower()=='.docx':
@@ -520,9 +529,9 @@ def prepare(cache=CACHE,network=False):
         verified.append(dict(tool=tool,path=str(p),commit=cap['commit'],blob=pin['blob']))
     return dict(tools=verified,python=str(ENV if ENV.is_file() else sys.executable),executed=False)
 
-def review_materials(stable):
+def review_materials(stable,modern=True):
     """Check deliverables, not third-party references or a byte-equivalent reader copy."""
-    files=[p for p in materials(stable) if p.relative_to(stable).parts[0]!='sources']
+    files=[p for p in materials(stable,modern) if p.relative_to(stable).parts[0]!='sources']
     doc=stable/'paper.docx'
     txt=stable/'paper.txt'
     if doc in files and txt in files:
@@ -553,7 +562,7 @@ def panel_boundary(root,previous=None):
     root=Path(root).resolve()
     stable=root/'editor/input'
     if previous and not previous.get('private_audit'):
-        boundary(root/'.native',materials(stable),'blind-input',previous)
+        boundary(root/'.native',materials(stable,False),'blind-input',previous)
         return previous
     evidence=root/'.local-evidence'
     stage=root/'.native-materials'
@@ -561,8 +570,9 @@ def panel_boundary(root,previous=None):
     if previous is None or 'file_titles' in previous:metadata=Review.title_check(stable)
     if previous is None or 'title_check' in previous:titles=check_titles(stable)
     archives=check_supplements(stable)
-    files=review_materials(stable)
-    typed=previous is None or C.load(previous['private_audit']['path'])['policy']==V.POLICY
+    modern=previous is None or C.load(previous["private_audit"]["path"])["policy"]==V.POLICY
+    files=review_materials(stable,modern)
+    typed=previous is None or C.load(previous['private_audit']['path'])['policy'] in V.TYPED
     expected={}
     staged=[]
     for p in files:
@@ -570,7 +580,7 @@ def panel_boundary(root,previous=None):
         name=rel.as_posix()
         staged.append(stage/rel)
         expected[name]=p
-        if typed and p.suffix.lower() in V.TABLES|V.TEXTS:
+        if typed and p.suffix.lower() in V.TABLES|V.TEXTS|(V.GRAPHICS if modern else set()):
             label=name+'.native.json'
             contracts=[side for side in (evidence/label,stable/label) if side.exists()]
             need(len(contracts)<=1,'材料用途声明重复')

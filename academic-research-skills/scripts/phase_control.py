@@ -125,7 +125,7 @@ def init(scope, objective, minutes=None, clock=None, authority=None, started_at=
         'scope':scope, 'objective':objective, 'latest_instruction':objective,
         'status':'active', 'stage':'feasibility' if scope=='full' else scope,
         'started_at':iso(anchor), 'deadline':anchor+duration, 'project_deadline':anchor+duration,
-        'workflow_version':'4.7.0','workflow':workflow,'alignment_required':bool(alignment and scope=='full'), 'budget_anchor':{'started_at':iso(anchor),
+        'workflow_version':'4.8.0','workflow':workflow,'alignment_required':bool(alignment and scope=='full'), 'budget_anchor':{'started_at':iso(anchor),
             'basis':anchor_basis or 'controller_initialization_only','verified':started_at is not None},
         'reserve_seconds':min(300,duration*.1),'reserve_authority':'agent', 'budget_kind':'authorized_total' if authority else 'initial_feasibility' if scope=='full' else 'local_task',
         'authorization':authority, 'token_limit':None, 'token_reserve':0,'token_metric':'input_plus_output','token_reserve_authority':'agent',
@@ -689,7 +689,7 @@ def main(argv=None):
                 elif args.op=='reassess':
                     reassess(state,args.evidence,args.root,args.next_action,blocker=args.blocker,minutes=args.minutes,stage=args.stage,authority=args.authority,reserve_seconds=args.reserve_seconds,token_reserve=args.token_reserve)
                 elif args.op=='close':
-                    if args.status=='route_closed' and state.get('workflow_version') in {'3.5.3','3.5.4','3.5.5','3.5.6','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.4.1','4.4.2','4.4.3','4.4.4','4.4.5','4.4.6','4.4.7','4.4.8','4.4.9','4.4.10','4.4.11','4.4.12','4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0'} and state['scope']!='maintenance':
+                    if args.status=='route_closed' and state.get('workflow_version') in {'3.5.3','3.5.4','3.5.5','3.5.6','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.4.1','4.4.2','4.4.3','4.4.4','4.4.5','4.4.6','4.4.7','4.4.8','4.4.9','4.4.10','4.4.11','4.4.12','4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0','4.8.0'} and state['scope']!='maintenance':
                         import work_units as W
                         W.validate_route_exit(state)
                     if state['owned_processes'] and args.status=='completed':raise PhaseError('Cannot complete with owned work still running')

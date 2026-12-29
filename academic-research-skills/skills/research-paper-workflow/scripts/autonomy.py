@@ -59,7 +59,7 @@ def init(root,goal,minutes=None,src=None,final_scope=False):
         require(not (root/'.research-v4/project.json').exists(),'已有旧项目须先恢复，或指定新的独立验收目录')
         require(minutes is None or (minutes>0 and math.isfinite(minutes)),'预算无效')
         now=time.time()
-        state=dict(version='4.7.0',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
+        state=dict(version='4.8.0',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
                    created=now,deadline=now+minutes*60 if minutes else None,branches=[],history=[],
                    stage='review' if src else 'frontier',round=1,status='active',interventions=0,transferred=0,
                    unresolved=[],attempts={},final_scope=final_scope,scope='existing_manuscript' if src else 'autonomous_research')
@@ -294,7 +294,7 @@ def step(root,s):
         trials=set(panel.manifest(Path(s['frontier'])).values())
         for f in proof.get('independent_data',[]):require(I.sha(inside(study,f)) not in trials,'发现数据不可作为独立验证')
         require(plan.stat().st_mtime_ns<=(study/'results/result.json').stat().st_mtime_ns,'检验计划需先于主结果')
-        if s.get('version') in ('4.6.0','4.6.1','4.6.2','4.7.0'):
+        if s.get('version') in ('4.6.0','4.6.1','4.6.2','4.7.0','4.8.0'):
             decision=experiment_check(P.load(plan),P.load(study/'results/result.json'))
             P.save(study/'limitations.json',decision)
             branch['science']=decision
@@ -497,14 +497,14 @@ def run(root,goal=None,minutes=None,src=None,once=False):
     root=Path(root).resolve()
     if (root/'autonomy.json').is_file():
         previous=P.load(root/'autonomy.json')
-        if previous.get('version')!='4.7.0':return dict(previous,status='resume_required')
+        if previous.get('version')!='4.8.0':return dict(previous,status='resume_required')
     init(root,goal,minutes,src)
     with (root/'scheduler.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         while True:
             s=P.load(root/'autonomy.json')
             if s['status']!='active':return s
-            if s.get('version')!='4.7.0':
+            if s.get('version')!='4.8.0':
                 return dict(s,status='resume_required')
             reason=stop(root,s)
             if reason:
@@ -544,14 +544,14 @@ def dispatch(a):
     import recovery44
     root=Path(a.root).resolve()
     if a.op=='watch':
-        require(P.load(root/'autonomy.json').get('version')=='4.7.0','旧项目需先明确恢复')
+        require(P.load(root/'autonomy.json').get('version')=='4.8.0','旧项目需先明确恢复')
         return recovery44.install(root)
     if a.op=='unwatch':return recovery44.remove(root)
     if a.op=='auto':
         if not a.snapshot and not (root/'autonomy.json').is_file() and root.is_dir() and any(root.iterdir()):
             raise ValueError('当前目录非空。先核对已有项目并续作，新研究请用 --root 指定独立空目录')
         s=init(root,a.goal,a.minutes,Path(a.snapshot).resolve() if a.snapshot else None,final_scope=getattr(a,'final_scope',False))
-        if s['version']!='4.7.0':
+        if s['version']!='4.8.0':
             require(not a.watch,'旧项目需明确恢复后才能启用后台调度')
             return dict(project=str(root),status='resume_required',stage=s['stage'],next=['resume'])
         if a.watch:

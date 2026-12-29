@@ -10,11 +10,13 @@ import sys
 
 import artifact_io as IO
 
-POLICY = 'native-first-5'
+POLICY = 'native-first-6'
+TYPED = ('native-first-5', POLICY)
+GRAPHICS = {'.eps','.svg','.tif','.tiff','.png','.jpeg','.jpg'}
 PURE = frozenset({'tabular_profile','missingness_leakage_audit','distribution_sensitivity','eda_analyzer'})
 TABLES = {'.csv', '.tsv'}
 TEXTS = {'.md','.txt','.markdown','.docx','.pdf'}
-ROLES = {'source','manuscript','cover_letter','table'}
+ROLES = {'source','manuscript','cover_letter','table','figure','preview','portrait'}
 KINDS = {'identifier','text','calendar','numeric'}
 META = (r'#\s*File Updated:\s*\d{4}-\d\d-\d\d',r'#\s*Data version\s+\d+(?:\.\d+)*',r'#\s*Site:\s*\S.*')
 ID = re.compile(r'(?:^|[_ -])(?:id|identifier|code|zip|postcode|phone|serial|calendar|bitmask|mask|flags)(?:$|[_ -])',re.I)
@@ -42,7 +44,7 @@ def declaration(p):
     if not isinstance(d,dict) or set(d)-{'sha256','role','columns'} or d.get('sha256')!=IO.digest(p):
         error('用途声明需绑定当前输入 SHA-256')
     if not isinstance(d.get('role'),str) or d.get('role') not in ROLES:
-        error('未知用途，需 source、manuscript、cover_letter 或 table')
+        error('未知用途，见 upgrade48.md')
     if (p.suffix.lower() in TABLES)!=(d['role']=='table'):
         error('材料用途与文件类型不符')
     cols=d.get('columns',{})
@@ -52,12 +54,18 @@ def declaration(p):
 
 def purpose(p,role):
     suffix=p.suffix.lower()
-    if suffix not in TABLES|TEXTS:
+    if suffix not in TABLES|TEXTS|GRAPHICS:
         return {'purpose':'other'}
     d,side=declaration(p)
     kind=d.get('role')
+    if kind in ('figure','preview','portrait') and suffix not in GRAPHICS|{'.pdf'}:
+        error('图件用途仅限图片或 PDF')
+    if suffix in GRAPHICS:
+        if kind not in (None,'figure','preview','portrait'):error('图片用途与扩展名不符')
+        if not kind:return {'purpose':'other'}
+        return {'purpose':kind,'sidecar_sha256':side}
     protected=bool(SENSITIVE.search(p.stem))
-    if protected and kind=='source':
+    if protected and kind in ('source','portrait','preview'):
         error('主稿、附信及声明不能用来源标签跳过核查')
     if not kind:
         folders={s.casefold() for s in p.parts[-4:-1]}

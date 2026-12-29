@@ -33,6 +33,7 @@ def parse(i,r,body):
     if not m:
         m=re.search(r'\b((?:19|20)\d{2}[a-z]?)\.\s+(?=[“"])',r)
     author=r[:m.start()].strip() if m else ''
+    author=author.removeprefix('[DATASET] ')
     tail=r[m.end():] if m else r
     year=m[1] if m else ''
     first=author.split(',')[0].strip(' .')

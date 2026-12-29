@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Project entry point. The phase file owns both stage state and the V4 graph."""
-import argparse
+import argparse,zipfile
 import control46
 import hashlib
 import scientific_story as Story
@@ -119,7 +119,7 @@ def init(root,a):
                 state=P.init('full' if a.full else 'focused',a.goal or '',autonomous_plan=True,
                              workflow='local-data' if a.local_data else 'general',alignment=a.full)
             g['legacy']=[x['step_id'] for x in state.get('professional_pending',[]) if x['status']!='cancelled']
-            state.update(v4=g,workflow_version='4.7.0')
+            state.update(v4=g,workflow_version='4.8.0')
             if parent_ref:state['parent_project']=parent_ref
             name=hook(root)
             P.save(path,state)
@@ -144,8 +144,8 @@ def verify_skill(ref):
     if hashlib.sha256(body).hexdigest()==ref['sha256']:
         return
     # Accept only an exact prior release hash with identical entry content.
-    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0']
-    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5','6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='000d9a784f07ae2deff54c71fc5cee7c9521bda50a86ba7eb882d10475f98cd8':
+    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0','4.8.0']
+    if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'000d9a784f07ae2deff54c71fc5cee7c9521bda50a86ba7eb882d10475f98cd8','3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5','6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7'} and hashlib.sha256(body).hexdigest()=='09c6d025f337e9a8d9234c162545f61fa6b8202bba5700141e950efefbcb227a':
         # Preserve the archived technical check only. No current acceptance is inferred.
         return
     current=f'version: "{releases[-1]}"'.encode()
@@ -426,6 +426,19 @@ def inspect_lock(path):
 def main(a):
     if getattr(a,'final_scope',False):
         require(a.op in ('auto','recheck','resume'),'--final-scope 只用于已要求的终稿验收')
+    if a.op=='review-link':
+        import review_link
+        require(a.manifest,'需提供交付清单')
+        return review_link.linked(C.load(a.manifest))
+    if a.op=='repository-audit':
+        import repository48
+        require(a.manifest,'需提供项目范围与阶段清单')
+        return repository48.audit(C.load(a.manifest))
+    if a.op=='package-inventory':
+        import assurance48
+        require(a.manifest,'需提供 archive 与 paper')
+        spec=C.load(a.manifest)
+        return assurance48.inventory(spec['archive'],F.ref(spec['paper'])['sha256'])
     if a.op=='consistency':
         import research47
         require(a.manifest and a.root,'需指定材料目录及独立的一致性清单')
@@ -464,7 +477,11 @@ def main(a):
         dest=Path(a.destination).resolve()
         cache=a.cache or CACHE
         r=N.dispatch(role,a.input,dest,cache,network=a.network,reuse=F.ref(a.reuse_native) if getattr(a,"reuse_native",None) else None) if a.op=='native-run' else F.ref(dest/'native.json')
-        report=N.verify(r,role,a.input,cache=cache)
+        bound=None
+        if a.op=='native-check' and C.load(r['path']).get('step') is not None:
+            import assurance48
+            bound,cache=assurance48.registered(a.root,dest,role,a.input)
+        report=N.verify(r,role,a.input,step=bound,cache=cache)
         require(report['calls'],'没有适用的原生任务，不能计为实际执行')
         return dict(receipt=r,**report)
     if a.op=="probe":
@@ -538,7 +555,7 @@ def main(a):
             state=P.load(phase)
             queue=repair.tasks(state)
             log=root/META/('repair-'+uuid.uuid4().hex+'.json')
-            P.save(log,dict(version='4.7.0',phase=state['id'],queue=queue))
+            P.save(log,dict(version='4.8.0',phase=state['id'],queue=queue))
             if queue and state['status']=='active' and state.get('budget_authority')=='agent' and set(P.guard(state)['reasons'])=={'stage_reassessment_required'}:
                 P.reassess(state,str(log),str(root),queue[0]['action'],minutes=45)
                 P.save(phase,state)
@@ -648,7 +665,7 @@ def dispatch(a):
 
 def parse(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('op',choices='consistency continuity record-confirmations review-status deliver sequence support-anchors native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
+    p.add_argument('op',choices='review-link repository-audit package-inventory consistency continuity record-confirmations review-status deliver sequence support-anchors native-prepare native-run native-check probe supervise archive check-archive auto panel recheck tick watch unwatch pause resume grant repairs routes init status add begin lookup run reproduce finish check reset'.split())
     p.add_argument('step',nargs='?')
     p.add_argument('--root',default='.')
     p.add_argument('--manifest')
@@ -687,7 +704,8 @@ if __name__=='__main__':
         print(json.dumps(output,ensure_ascii=False,indent=2))
         if args.op=='supervise' and control46._result(output)!='recorded':sys.exit(2)
         if args.op=='sequence' and output['status']!='completed':sys.exit(2)
+        if args.op=='repository-audit' and not output['covered']:sys.exit(2)
         if args.op=='deliver' and not output.get('readiness'):sys.exit(2)
-    except (OSError,ValueError,KeyError,TypeError) as error:
+    except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile) as error:
         print(json.dumps(dict(blocked=str(error),next='status → 修复原因后续作'),ensure_ascii=False),file=sys.stderr)
         sys.exit(2)

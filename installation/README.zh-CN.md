@@ -1,4 +1,4 @@
-# 4.7.0 安装、升级与验证
+# 4.8.0 安装、升级与验证
 
 ## 1. 准备
 
@@ -18,7 +18,7 @@ sh install.command
 sh install.command --check
 ```
 
-看到 `4.7.0 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
+看到 `4.8.0 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
 
 ## 3. 准备外部程序
 
@@ -45,3 +45,5 @@ W="$HOME/.agents/skills/research-paper-workflow/scripts/workflow.py"
 ## 5. 旧项目验证
 
 安装后用 `python3 -B ~/.agents/skills/research-paper-workflow/scripts/workflow.py continuity --root 项目目录` 只读盘点。仅明确续作才在原目录升级。定向复审核销后，已授权的同版终稿验收消耗一次剩余额度。详见[接续与验收](../research-paper-workflow/references/upgrade47.md)。
+
+新增的只读审计命令及交付清单字段见[仓库审计说明](../research-paper-workflow/references/upgrade48.md)。

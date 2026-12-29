@@ -1,4 +1,4 @@
-# Academic Research Skills · 4.7.0
+# Academic Research Skills · 4.8.0
 
 [中文安装与使用](installation/README.zh-CN.md) · [English installation guide](installation/README.md)
 
@@ -6,11 +6,21 @@ A Codex research workflow with one coordinator and 18 specialist skills. The sui
 
 总控与 18 个专业 Skill 共同完成选题、研究设计、数据分析、论文写作、独立审稿和投稿准备。V4.7.0 加入[设计预审、按需续作和同版终稿验收](research-paper-workflow/references/upgrade47.md)，按证据复用计算，逐处比对关键主张。既有项目应在原目录续作，作者责任、伦理审批及对外操作须据实处理。
 
+## 4.8.0 · 交付与审计
+
+[仓库审计、图件用途与终稿匹配](research-paper-workflow/references/upgrade48.md)支持离线核查专业步骤与压缩包。区分历史回执、当前证据、独立审稿和平台放行。
+
 ## 4.7.0 · 适用范围与终稿验收
 
 [只读查询](research-paper-workflow/references/review-status.md)不启动任务。研究设计和列映射按项目确定。每篇至多一次首审、两轮复审。定向复审只核销指定问题。需要整稿验收时按[审稿协议](research-paper-workflow/references/autonomy.md)使用 `--final-scope`，不追加额度。作者确认及投稿授权单独处理。
 
 Run `continuity` for a read-only inventory. The workflow checks pilot evidence before analysis, reuses verified deterministic runs, and compares declared claims with the frozen files. Use `review-status` for offline reporting. Each paper has one blind panel and at most two follow-up rounds. Only use `--final-scope` when whole-manuscript acceptance is requested. It consumes an existing follow-up round and requires six independent checks of the same revision. No result authorizes submission.
+
+## 4.8.0 · Evidence checks / 验收变更
+
+[Repository and review audit](academic-research-skills/docs/upgrade48.md) ties reviewer decisions and repository receipts to the delivered files. A later verified online citation check can resolve gaps in an earlier offline check of the same manuscript. Contradictory evidence still blocks clearance. The delivery report retains both receipts.
+
+[仓库审计与审稿衔接](academic-research-skills/docs/upgrade48.md)把实际调用记录、六席意见和交付文件逐项对应。[核引复查规则](academic-research-skills/docs/offline-citation-recheck.md)允许后续完整联网核验补足同稿离线缺证，保留两次回执。原文不支持、关键判断变化或引用遗漏仍须处理。
 
 ## Quick start · 快速安装
 

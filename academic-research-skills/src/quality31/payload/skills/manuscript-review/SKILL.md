@@ -2,7 +2,7 @@
 name: manuscript-review
 description: "审查稿件科学贡献、证据和论证，指出必要修订。"
 metadata:
-  version: "4.7.0"
+  version: "4.8.0"
 ---
 
 # 科学贡献、证据与表达审查

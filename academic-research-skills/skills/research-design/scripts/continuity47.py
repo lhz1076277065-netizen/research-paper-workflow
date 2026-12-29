@@ -172,13 +172,13 @@ def adopt(root,state):
     """Called exclusively by explicit resume, under the scheduler lock."""
     report=preview(root)
     require(not report['recheck'],'旧证据有变动，先核查 '+str(report['recheck']))
-    if state.get('version')!='4.7.0':
+    if state.get('version')!='4.8.0':
         import professional_flow as F
-        require(state['version'].startswith(('4.4.','4.5.','4.6.')),'无法识别原项目版本，保留原状态')
-        archive=root/'.rpw-history'/('before-4.7-'+I.sha(root/'autonomy.json')+'.json')
+        require(state['version'].startswith(('4.4.','4.5.','4.6.','4.7.')),'无法识别原项目版本，保留原状态')
+        archive=root/'.rpw-history'/('before-4.8-'+I.sha(root/'autonomy.json')+'.json')
         if not archive.exists():F.save_new(archive,state)
         require(P.load(archive)==state,'旧状态归档不一致')
-        state.update(previous_version=state['version'],version='4.7.0',upgrade_report=report)
+        state.update(previous_version=state['version'],version='4.8.0',upgrade_report=report)
     state['review_rounds_used']=max(report['followups_used'],state.get('review_rounds_used',0))
     return report
 

@@ -34,6 +34,22 @@ class Guard(unittest.TestCase):
         for c in row['claims']:c.update(status='supported',reason='sample checked',evidence=[self.ev])
         W.P.save(p,d)
         return start,w,d
+    def test_dataset_label_keeps_original_and_maps_year_suffix(self):
+        plain = 'Li, A. (2020a). Study of waves. Test Journal.'
+        raw = '[DATASET] Li, A. (2020b). Study of waves. Test Journal. doi:10.1234/test'
+        text = 'One (Li, 2020a). Two (Li, 2020b).\nReferences\n'+plain+'\n'+raw
+        _, (article, data) = A.records(text)
+        self.assertEqual(data['raw'], raw)
+        self.assertEqual(data['authors'], article['authors'])
+        self.assertEqual(data['year'], '2020b')
+        self.assertEqual([x['text'] for x in data['claims']], ['Two (Li, 2020b).'])
+        self.assertFalse(A.coverage(text)['missing'])
+        self.assertEqual(A.differences(data, self.record), [])
+        self.assertIn('authors', A.differences(data, dict(self.record, authors=['A Wang'])))
+        self.assertIn('doi', A.differences(data, dict(self.record, doi='10.1234/other')))
+        self.assertTrue(A.coverage(text.replace('Li, 2020b', 'Wu, 2020b'))['missing'])
+        self.assertEqual(A.parse(1, raw.replace('[DATASET]', '[OTHER]'), '')['authors'], '[OTHER] Li, A.')
+
     def test_every_occurrence(self):
         s,w,d=self.ledger()
         self.assertEqual(len(d['rows'][0]['claims']),2)
