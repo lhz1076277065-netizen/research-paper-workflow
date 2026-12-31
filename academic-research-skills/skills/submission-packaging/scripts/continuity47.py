@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import sys
 
 import independent as I
@@ -98,6 +99,26 @@ def check_grant(root,entry):
             '需能唯一定位到追加复审授权原文')
 
 
+def check_renewal(root,entry):
+    """A bounded installment of an existing continuing grant. Never authorize dispatch."""
+    require(entry['renew'] is True and entry['additional']==1,'每次只能续一轮')
+    source=local(root,entry['source']).read_text()
+    start=entry['offset']
+    quote=source[start:start+entry['length']].strip()
+    # Never accept a positive substring cut out of a negative instruction.
+    line=source[source.rfind('\n',0,start)+1:].splitlines()[0]
+    require(re.search(r'增加|追加|继续|突破|extend|increase|continue',quote,re.I)
+            and re.search(r'额度|复审|审稿|reviews?|rounds?|quota',quote,re.I)
+            and re.search(r'直[至到].{0,32}(?:完成|达成|达到|通过|解决)|until .{0,48}(?:complete|pass|achiev|met|resolv)',quote,re.I)
+            and not re.search(r'禁止|暂停|撤销|撤回|拒绝|不得|否决|仅限|最多|上限|[没未不]有?\s*(?:再|予|会|能|可|要|准|同意|允许|授权|追加|继续|增加|进行|复审)|[?？]|[\d一二三四五六七八九十两]+\s*(次|轮)|\b(?:no|not|never|stop|withdraw|revoke|only|limit|maximum|one|two|three|\d+)\b',
+                              re.sub(r'(?:暂时?|先)?不要投稿|do not submit\b','',line,flags=re.I),re.I),
+            '原文未明确持续授权，不能按原文续额')
+    evidence=local(root,entry['evidence'])
+    require(evidence.stat().st_size and I.sha(evidence)==entry['evidence_sha256'] and
+            entry['evidence_sha256'] not in (entry['sha256'],entry['parent_sha256']),
+            '续审须有原项目内真实且未变动的新证据')
+
+
 def review_grants(root):
     folder=root/'.rpw-review-extensions'
     require(not folder.is_symlink(),'追加凭据目录不能使用链接')
@@ -111,6 +132,12 @@ def review_grants(root):
     grants.sort(key=lambda item:item['index'])
     limit=2
     for n,entry in enumerate(grants):
+        if 'renew' in entry:
+            check_renewal(root,entry)
+            require(n>0 and entry['used']>=limit and entry['predecessor']==digest(grants[n-1])
+                    and all(entry[k]==grants[n-1][k] for k in ('source','sha256','quote_sha256'))
+                    and all(g['parent']!=entry['parent'] and g.get('evidence_sha256')!=entry['evidence_sha256']
+                            for g in grants[:n]),'续审凭据链不符')
         limit=max(limit,entry['used'])+entry['additional']
         require(entry['index']==n and entry['limit']==limit,'追加回执次序或额度不一致')
     return grants

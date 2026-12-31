@@ -174,13 +174,27 @@ def extend_review(root,parent,request):
                quote_sha256=C.digest(quote),additional=request['additional'])
     with P.locked(root/'.rpw-review-budget.json'):
         C.check_grant(root,entry)
+        renew=request.get('renew',False)
+        require(type(renew) is bool,'续审标志无效')
+        if renew:
+            entry.update(renew=True,evidence=request.get('evidence',''),evidence_sha256=request.get('evidence_sha256'))
+            C.check_renewal(root,entry)
         grants=C.review_grants(root)
         prior=grants[-1]['limit'] if grants else 2
-        match=next((g for g in grants if all(g[k]==v for k,v in entry.items())),None)
+        match=next((g for g in grants if g.get('renew',False)==renew and
+                    all(g.get(k)==v for k,v in entry.items())),None)
         if match:
             return dict(receipt=C.digest(match),followup_limit=prior,reused=True,dispatch=False,publication_authorized=False)
-        require(all(g['quote_sha256']!=entry['quote_sha256'] and g['sha256']!=entry['sha256']
-                    for g in grants),'同一份授权不能重复追加')
+        if renew:
+            from seat_recovery import halted
+            require(not halted(root) and grants and
+                    all(grants[-1][k]==entry[k] for k in ('source','sha256','quote_sha256')) and
+                    all(g['parent']!=entry['parent'] and g.get('evidence_sha256')!=entry['evidence_sha256']
+                        for g in grants),'须沿用有效的持续授权、最近新封存和新证据')
+            entry['predecessor']=C.digest(grants[-1])
+        else:
+            require(all(g['quote_sha256']!=entry['quote_sha256'] and g['sha256']!=entry['sha256']
+                        for g in grants),'同一份授权不能重复追加')
         chain=review_chain(parent)['rounds']
         records=budget_records(root)
         frozen={p for p in records if (Path(p)/'frozen.json').is_file()}
@@ -192,6 +206,15 @@ def extend_review(root,parent,request):
         used=len(records)-1
         if (root/'autonomy.json').is_file():
             used=max(used,P.load(root/'autonomy.json').get('review_rounds_used',0))
+        if renew:
+            require(used>=prior and not unfinished,'尚有可用额度或未封存轮次')
+            evidence=C.local(root,entry['evidence']).resolve()
+            require(all(not evidence.is_relative_to(Path(p)) and
+                        entry['evidence_sha256'] not in P.load(Path(p)/'snapshot.json').values()
+                        for p in chain),'不能复用已审材料作为新证据')
+            seats=P.load(parent/'frozen.json')['seats']
+            require(any(issue.get('origin')=='reviewer' for issue in R.actionable(R.tasks(seats))),
+                    '无新的实质阻断点，不能续审')
         entry.update(used=used,limit=max(used,prior)+entry['additional'],index=len(grants))
         receipt=C.digest(entry)
         F.save_new(root/'.rpw-review-extensions'/(receipt+'.json'),entry)
