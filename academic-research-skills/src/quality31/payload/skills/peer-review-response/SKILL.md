@@ -2,7 +2,7 @@
 name: peer-review-response
 description: "处理真实审稿意见，完成对应修订与逐项回复。"
 metadata:
-  version: "4.9.0"
+  version: "4.9.1"
 ---
 
 # 审稿意见驱动的修订与回应

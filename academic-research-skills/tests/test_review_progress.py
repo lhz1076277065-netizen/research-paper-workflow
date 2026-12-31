@@ -50,6 +50,19 @@ class Progress(unittest.TestCase):
         fixture.paper.write_text('changed')
         self.assertNotIn('academic_votes',fixture.run_status())
 
+    def test_academic_decision_is_separate_from_trailing_declarations(self):
+        word='d'*64
+        body='REVISE\n全稿复核 | '+word+'\n学术整稿判定 | REVISE | 方法需重验'
+        status='\n\n投稿资格 | BLOCKED | 暂未取得出版许可'
+        author='\n\n本人声明条件 | 作者确认 | 尚缺作者签字'
+        for suffix in (status,author,status+author):
+            self.assertEqual(review46.academic_vote(body+suffix,word),'REVISE')
+        self.assertEqual(review46.academic_vote(body.replace('REVISE |','PASS |')+status,word),'PASS')
+        self.assertTrue(review46.conflicting_vote(body.replace('REVISE','PASS')+status,word))
+        for suffix in (status+status,status+'\n其他结论',author+status,
+                       status+'\n学术整稿判定 | PASS | 另一次判断',author+' | PASS'):
+            self.assertEqual(review46.academic_vote(body+suffix,word),'unknown')
+
     def test_attribution(self):
         word='a'*64
         mark='学术整稿判定 | REVISE |'

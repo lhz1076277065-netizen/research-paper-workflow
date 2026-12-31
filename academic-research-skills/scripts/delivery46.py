@@ -227,7 +227,7 @@ def build(spec):
             if link['science_passed']!=len(panel.SEATS):problems.append('追加科学审查仍有未通过席位')
             if link['submission_pending']:problems.append('追加审查的投稿保留意见尚需逐项核实')
         except ERRORS as e:problems.append('追加审查无法接续 '+str(e))
-    if (not link or review_current(roots, revisions_out)) and (spec.get('consistency') or (main_state.get('workflow_version') in ('4.7.0','4.8.0','4.9.0') and main_state['scope']=='full')):
+    if (not link or review_current(roots, revisions_out)) and (spec.get('consistency') or (main_state.get('workflow_version') in ('4.7.0','4.8.0','4.9.0','4.9.1') and main_state['scope']=='full')):
         import research47
         try:
             frozen=roots[-1]/'editor/input'
@@ -318,7 +318,7 @@ def build(spec):
         counts=last['current_findings']
         summary.append(f"末轮待处理 {len(counts['actionable'])}，作者待核 {len(counts['author_only'])}，建议 {len(counts['suggestions'])}，另列历轮未核销记录")
     if link:summary.append(f"追加同版科学审查通过 {link['science_passed']}/{len(panel.SEATS)}，未改写原生票")
-    return dict(version='4.9.0',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
+    return dict(version='4.9.1',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
                 jobs=jobs,review=review,citations=refs,evidence=proof,summary=summary,
                 next=problems,readiness=not problems,publication_authorized=False,scientific_validity_certified=False)
 
@@ -346,7 +346,7 @@ def automatic(root,s,src,current):
         refs=audit_ledger(ledger,bind(paper),{P.load(receipt.with_name('begin.json'))['phase']['id']})
         if refs['receipt']!=bind(receipt) or not refs['verified46']:problems.append('逐条核对原文与主张')
         data['citation']=refs
-        if s.get('version') in ('4.7.0','4.8.0','4.9.0'):
+        if s.get('version') in ('4.7.0','4.8.0','4.9.0','4.9.1'):
             import research47
             if panel.manifest(src)!=P.load(Path(current)/'snapshot.json'):raise ValueError('附件版本发生变化')
             data['consistency']=research47.compare(src,P.load(t/'consistency.json'))

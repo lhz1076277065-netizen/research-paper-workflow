@@ -1,4 +1,4 @@
-"""Install the complete, verified V4.9.0 suite. No network or elevated privileges."""
+"""Install the complete, verified V4.9.1 suite. No network or elevated privileges."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 if sys.version_info < (3,11) or os.name != 'posix':
@@ -6,7 +6,7 @@ if sys.version_info < (3,11) or os.name != 'posix':
 import fcntl
 BASE=Path(__file__).resolve().parent
 SRC=BASE/'academic-research-skills/skills'
-VERSION='4.9.0'
+VERSION='4.9.1'
 def manifest(path):
     out={}
     for f in sorted(path.rglob('*')):

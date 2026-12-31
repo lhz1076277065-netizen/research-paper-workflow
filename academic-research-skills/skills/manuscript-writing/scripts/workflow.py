@@ -119,7 +119,7 @@ def init(root,a):
                 state=P.init('full' if a.full else 'focused',a.goal or '',autonomous_plan=True,
                              workflow='local-data' if a.local_data else 'general',alignment=a.full)
             g['legacy']=[x['step_id'] for x in state.get('professional_pending',[]) if x['status']!='cancelled']
-            state.update(v4=g,workflow_version='4.9.0')
+            state.update(v4=g,workflow_version='4.9.1')
             if parent_ref:state['parent_project']=parent_ref
             name=hook(root)
             P.save(path,state)
@@ -144,13 +144,15 @@ def verify_skill(ref):
     if hashlib.sha256(body).hexdigest()==ref['sha256']:
         return
     # Accept only an exact prior release hash with identical entry content.
-    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0','4.8.0','4.9.0']
+    releases=['4.0.0','4.1.0','4.2.0','4.3.0']+[f'4.4.{n}' for n in range(13)]+['4.5.0','4.5.1','4.5.2','4.5.3','4.5.4','4.5.5','4.5.6','4.6.0','4.6.1','4.6.2','4.7.0','4.8.0','4.9.0','4.9.1']
     if path.parent.name=='research-paper-workflow' and ref['sha256'] in {'000d9a784f07ae2deff54c71fc5cee7c9521bda50a86ba7eb882d10475f98cd8','3a12a29e71c380c8b9c651631b3cb32f2819496a97f07c604b0bb91bf52c92a5','6ba7caff72a4bfc1cde72670aa63478d7c2d95bfe6da26da0ef460fac76e0f49','70d6db2fbdd5c52e132226b8b59ffa0fe754e9df8ac26eb659f5b1dfc4ec78c6','4d29adf53ed571cd62c70bf5e10ebeca3ebc86234edc8fc0c0921caf07c3d2af','0c33f9adf4b5c81a8b293c1fea3dbc30eec4b593bc7ed9fe9637e89ec27d40d7',
             '09c6d025f337e9a8d9234c162545f61fa6b8202bba5700141e950efefbcb227a',
             '0525a64d9f430284437fe100d401d7c21e2a871bc7a2aa3270898a3e4687f833'} and hashlib.sha256(body).hexdigest() in {
             '09c6d025f337e9a8d9234c162545f61fa6b8202bba5700141e950efefbcb227a',
             '416463c9d7fb52a8a06ba47017367eac4d9c35b5a4076361d8e18a529de08244',
-            '7086f46f65c9c1a6919c7b6932fca3b6eb492eb29e5250c87f3eca06d0e9001b'}:
+            '7086f46f65c9c1a6919c7b6932fca3b6eb492eb29e5250c87f3eca06d0e9001b',
+            '78437ec8ed9efce44935370abb814f351c68b502329df2cce7dcf280a32f9bd6',
+            '4a4d889c48563f2c0696e64af20d8d685b1a5d15197e345ce9cdecf9a01759e9'}:
         # Preserve the archived technical check only. No current acceptance is inferred.
         return
     current=f'version: "{releases[-1]}"'.encode()
@@ -577,7 +579,7 @@ def main(a):
             state=P.load(phase)
             queue=repair.tasks(state)
             log=root/META/('repair-'+uuid.uuid4().hex+'.json')
-            P.save(log,dict(version='4.9.0',phase=state['id'],queue=queue))
+            P.save(log,dict(version='4.9.1',phase=state['id'],queue=queue))
             if queue and state['status']=='active' and state.get('budget_authority')=='agent' and set(P.guard(state)['reasons'])=={'stage_reassessment_required'}:
                 P.reassess(state,str(log),str(root),queue[0]['action'],minutes=45)
                 P.save(phase,state)

@@ -38,7 +38,16 @@ def academic_vote(body, word):
     attestations = [line.strip().strip('*') for line in lines if '全稿复核' in line and '|' in line]
     if attestations and attestations != ['全稿复核 | ' + word]:
         return 'unknown'
-    line = lines[-1].strip()
+    # Earlier reports can end with separate submission and author conditions.
+    # Do not search for a favorable label in the narrative or ignore other text.
+    lines=[line.strip() for line in lines if line.strip()]
+    if lines and re.fullmatch(r'本人声明条件\s*\|\s*作者确认\s*\|\s*[^|\s][^|]*',lines[-1]):
+        lines.pop()
+    if lines and re.fullmatch(r'投稿资格\s*\|\s*(?:PASS|REVISE|BLOCKED)\s*\|\s*[^|\s][^|]*',lines[-1]):
+        lines.pop()
+    if not lines:
+        return 'unknown'
+    line = lines[-1]
     if line.startswith('**') and line.count('**') == 2:
         line = line.replace('**', '')
     match = re.fullmatch(r'学术整稿判定\s*\|\s*(PASS|REVISE|BLOCKED)\s*\|\s*([^|]+)', line)
@@ -49,6 +58,8 @@ def academic_vote(body, word):
 
 def conflicting_vote(body,word):
     # Legacy reports without this field remain subject to the original requirements.
+    if re.search(r'(?m)^\s*投稿资格\s*\|\s*(?:REVISE|BLOCKED)\s*\|',body):
+        return True
     return '学术整稿判定' in body and academic_vote(body,word)!='PASS'
 
 

@@ -2,7 +2,7 @@
 name: publication-stewardship
 description: "处理真实校样、发表版本、更正和归档。"
 metadata:
-  version: "4.9.0"
+  version: "4.9.1"
 ---
 
 # 校样、版本与发表后维护

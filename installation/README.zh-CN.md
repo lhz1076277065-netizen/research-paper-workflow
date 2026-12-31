@@ -1,4 +1,4 @@
-# 4.9.0 安装、升级与验证
+# 4.9.1 安装、升级与验证
 
 ## 1. 准备
 
@@ -18,7 +18,7 @@ sh install.command
 sh install.command --check
 ```
 
-看到 `4.9.0 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
+看到 `4.9.1 verified 19` 表示 19 个目录与发行清单一致。目标为 ~/.agents/skills。相同版本重复运行不改文件。已有不同内容时先停止，查看差异后可用 `sh install.command --replace`，旧文件保存在输出的 previous 路径。恢复时退出相关会话，将新目录移开后将 previous 中的同名目录移回。其他 Skill 不受影响。自定义演练可用 `python3 install.py --dest ./sandbox/skills`。
 
 ## 3. 准备外部程序
 
