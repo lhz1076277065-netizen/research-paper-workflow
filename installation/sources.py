@@ -21,7 +21,7 @@ def fetch(job):
                 data=subprocess.run(['gh','api','--hostname','github.com','-H','Accept: application/vnd.github.raw+json',api],timeout=50,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE).stdout
             else:
                 url=raw if i%2==0 else 'https://api.github.com/'+api
-                with urlopen(Request(url,headers={'Accept':'application/vnd.github.raw+json','User-Agent':'academic-research-skills/4.9.1'}),timeout=22) as r:data=r.read(4194305)
+                with urlopen(Request(url,headers={'Accept':'application/vnd.github.raw+json','User-Agent':'academic-research-skills/4.9.2'}),timeout=22) as r:data=r.read(4194305)
             if len(data)>4194304 or blob(data)!=expected:raise ValueError('unexpected blob')
             break
         except Exception as e:

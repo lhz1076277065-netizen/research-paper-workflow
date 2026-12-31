@@ -2,7 +2,7 @@
 name: ethics-protocol
 description: "核研究伦理、许可和方案要求，保留实际批准状态。"
 metadata:
-  version: "4.9.1"
+  version: "4.9.2"
 ---
 
 # 研究权限与真实披露

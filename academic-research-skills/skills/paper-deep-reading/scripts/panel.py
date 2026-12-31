@@ -17,8 +17,7 @@ SEATS={
 def manifest(root):
     return {str(p.relative_to(root)):I.sha(p) for p in sorted(root.rglob('*')) if p.is_file()}
 
-def freeze(src,root):
-    root=Path(root).resolve()
+def validate_snapshot(src):
     src=Path(src).resolve()
     paths=manifest(src)
     require(paths and 'venue.json' in paths and any(n.startswith('paper.') for n in paths),'缺论文或期刊依据')
@@ -27,6 +26,13 @@ def freeze(src,root):
                 not any(x in n.lower() for x in ('decision_letter','reviewer_comments','自评','审稿意见','拒稿','author_reply')) for n in paths),'只接收净稿及经核验的审阅材料')
     venue=P.load(src/'venue.json')
     require(all(venue.get(k) for k in ['journal','type','rules','peers','date','url']),'需冻结期刊要求与可比论文')
+    return paths
+
+
+def freeze(src,root):
+    src=Path(src).resolve()
+    root=Path(root).resolve()
+    paths=validate_snapshot(src)
     root.mkdir(exist_ok=True,parents=True)
     with P.locked(root/'snapshot.json'):
         if (root/'snapshot.json').exists():
@@ -328,7 +334,15 @@ def reserve(src,root,target,*,check_only=False):
         key=str(root)
         if key in records:
             if records[key].get('proof')!=proof:raise ReviewHold('同轮材料或派单已变，禁止重复派审')
-            return
+            extra=records[key].get('blind_revision')
+            if extra:
+                import continuity47 as C
+                require(target is None and extra.get('academic_only') is True and
+                        extra['word']==manifest(Path(src)).get('paper.docx'),'追加盲审范围不符')
+                C.check_grant(scope,extra)
+                require({name:I.sha(Path(name)/'frozen.json') for name in records if name!=key}==extra['history'],
+                        '追加盲审所依据的历史记录有变动')
+            return extra
         if any(v.get('proof')==proof for v in records.values()):raise ReviewHold('同版同任务已派审，复用原回执')
         if ancestors is not None and set(ancestors)!=set(records):
             raise ReviewHold('必须续接原项目最新封存轮次，不得分叉或略过历史')
@@ -394,7 +408,7 @@ def _review(src,root,parallel,seconds,target,stop):
     else:
         require(not (root/'assignments.json').exists(),'复审目录不能用作首轮')
     if stop():raise ReviewHold('暂停或超出授权，未派发')
-    reserve(src,root,target)
+    blind_grant=reserve(src,root,target)
     deadline=time.time()+seconds
     def work(role):
         if stop and stop():raise ValueError('暂停')
@@ -428,6 +442,9 @@ def _review(src,root,parallel,seconds,target,stop):
     result=dict(native_first=preflight,first_round=not target,inputs=I.sha(root/'snapshot.json'),seats=receipts,
                 clear=bool(not target and round_clear and not outstanding),round_clear=round_clear,
                 unassigned=sorted(set(SEATS)-set(roles)),conditions=outstanding,publication_authorized=False)
+    if blind_grant:
+        import continuity47 as C
+        result.update(academic_only=True,clear=False,blind_grant=C.digest(blind_grant))
     if target:
         require(all(P.load(root/k/'followup.json')==target[k] for k in roles),'复审问题被覆盖')
         result['assignments_sha256']=I.sha(root/'assignments.json')
@@ -439,10 +456,27 @@ def _review(src,root,parallel,seconds,target,stop):
     P.save(root/'frozen.json',result)
     return result
 
+def check_blind_scope(root,r):
+    root=Path(root).resolve()
+    scope=_scope(root)
+    book=scope/'.rpw-review-budget.json'
+    row=P.load(book).get(str(root),{}) if book.is_file() else {}
+    grant=row.get('blind_revision')
+    if grant is not None or r.get('academic_only') or r.get('blind_grant'):
+        import continuity47 as C
+        require(grant and grant.get('academic_only') is True and row.get('kind')=='full'
+                and r.get('academic_only') is True and r.get('blind_grant')==C.digest(grant)
+                and r['first_round'] and not r.get('clear')
+                and grant['word']==P.load(root/'snapshot.json')['paper.docx'],'追加盲审授权范围有变动')
+        C.check_grant(scope,grant)
+        require(all(I.sha(Path(p)/'frozen.json')==h for p,h in grant['history'].items()),'前轮回执有变动')
+
+
 def sealed(root,expected,roles=None):
     """Never trust verdict fields alone, including on resume."""
     root=Path(root)
     r=P.load(root/'frozen.json')
+    check_blind_scope(root,r)
     if 'native_first' in r:
         require(isinstance(r['native_first'],dict) and r['native_first'],'缺原生核查回执')
         import native_dispatch as N
@@ -479,6 +513,7 @@ def verify_submission(root,paper):
         return P.load(root/'frozen.json')
     first=sealed(root,root/'editor/input')
     require(first['first_round'] and len(first['seats'])==6,'须六席首审')
+    require(not first.get('academic_only'),'独立追加盲审只用于学术评估')
     require(first['clear'] and all(s['verdict']=='PASS' for s in first['seats'].values()),'必须对当前稿完成审查和复核')
     require(not any(x['mandatory'] for x in R.tasks(first['seats'])),'存在未核销的审稿或作者条件')
     word=P.load(root/'snapshot.json').get('paper.docx')

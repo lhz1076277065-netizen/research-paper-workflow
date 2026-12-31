@@ -30,3 +30,4 @@ jobs:
       - run: python -B -m unittest discover -s academic-research-skills/tests -p test_numbered_citations.py
       - run: python -B -m unittest discover -s academic-research-skills/tests -p test_review_extension.py
       - run: python -B -m unittest discover -s academic-research-skills/tests -p test_review_progress.py
+      - run: python -B -m unittest discover -s academic-research-skills/tests -p test_blind_revision.py

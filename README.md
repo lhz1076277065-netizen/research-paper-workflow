@@ -1,4 +1,4 @@
-# Academic Research Skills · 4.9.1
+# Academic Research Skills · 4.9.2
 
 [中文安装与使用](installation/README.zh-CN.md) · [English installation guide](installation/README.md)
 
@@ -6,9 +6,13 @@ A Codex research workflow with one coordinator and 18 specialist skills. The sui
 
 总控与 18 个专业 Skill 共同完成选题、研究设计、数据分析、论文写作、独立审稿和投稿准备。V4.7.0 加入[设计预审、按需续作和同版终稿验收](research-paper-workflow/references/upgrade47.md)，按证据复用计算，逐处比对关键主张。既有项目应在原目录续作，作者责任、伦理审批及对外操作须据实处理。
 
-## 4.9.1 · 同版学术审查与中断恢复
+## 4.9.2 · 同版学术审查与中断恢复
 
 [复审、核引与中断恢复](research-paper-workflow/references/upgrade49.md)支持直接核对编号制 Word 稿件、按原授权追加复审、检查缺席原因及单席恢复。独立列出学术判定、正式审稿意见、作者责任和投稿条件。升级前先让进行中的任务使用原版完成本轮。
+
+新版提供 `blind-revision`，限本人明确授权对实质修订后的稿件追加独立整稿盲审。命令默认只读，沿用原项目计数，保留全部历史。只有作者事项时不再派发。学术结论不能替代旧问题签回或作者确认。
+
+Use `blind-revision` only for explicitly authorized independent review of a substantive revision. Preview first. Every additional panel is linked to its predecessor and counts against the same project history.
 
 The academic verdict can precede a separate submission or author conditions section.
 

@@ -80,6 +80,12 @@ def inspect_round(path):
     sealed = (path / 'frozen.json').is_file()
     if sealed:
         seal = read(path / 'frozen.json')
+        if not targeted:
+            import panel
+            try:
+                panel.check_blind_scope(path,seal)
+            except (OSError,ValueError,TypeError,KeyError):
+                errors['scope']='invalid_blind_scope'
         if (missing or errors or (targeted and seal.get('assignments_sha256')!=digest(path/'assignments.json')) or
                 seal.get('inputs') != digest(path / 'snapshot.json') or
                 seal.get('first_round') is not (not targeted) or
@@ -87,7 +93,7 @@ def inspect_round(path):
                 any(any(seal['seats'][k].get(f) != seat[f] for f in ('thread', 'digest', 'verdict'))
                     for k, seat in seats.items())):
             errors['seal'] = 'inconsistent_seal'
-    scope='targeted' if targeted else 'blind'
+    scope='targeted' if targeted else ('academic' if sealed and seal.get('academic_only') else 'blind')
     if targeted:
         import panel
         if panel.final_scope(assignment,snapshot):

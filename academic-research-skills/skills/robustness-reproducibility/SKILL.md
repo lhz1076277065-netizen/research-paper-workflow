@@ -2,7 +2,7 @@
 name: robustness-reproducibility
 description: "复算研究结果，检验关键假设、稳健性与复现依赖。"
 metadata:
-  version: "4.9.1"
+  version: "4.9.2"
 ---
 
 # 关键结论的验证与复现

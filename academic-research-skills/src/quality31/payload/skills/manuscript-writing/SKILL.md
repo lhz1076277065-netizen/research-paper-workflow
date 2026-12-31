@@ -2,7 +2,7 @@
 name: manuscript-writing
 description: "起草或整合证据驱动的论文；局部改写保持范围。"
 metadata:
-  version: "4.9.1"
+  version: "4.9.2"
 ---
 
 # 证据与贡献驱动的完整论文写作

@@ -2,7 +2,7 @@
 name: research-paper-workflow
 description: "论文选题、数据实验、写作、核引、独立盲审、返修和交付验收。维护排错不启动新研究。"
 metadata:
-  version: "4.9.1"
+  version: "4.9.2"
 ---
 
 # AI 自主科研与返修

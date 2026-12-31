@@ -381,7 +381,8 @@ def summarize(roots,paper):
     final_scope=not seals[-1]['first_round'] and panel.final_scope(assignments,previous)
     whole=bool(seals[-1]['first_round'] or final_scope)
     six=bool(whole and matches and latest['round_clear'] and not latest['unassigned'])
-    academic_only=bool(final_scope and panel.academic_scope(assignments))
+    academic_only=bool(next(seal.get('academic_only',False) for seal in reversed(seals) if seal['first_round']) or
+                       (final_scope and panel.academic_scope(assignments)))
     latest['current_findings']=current_findings(seats)
     latest['academic_only']=academic_only
     evidence_problems=list(problems)

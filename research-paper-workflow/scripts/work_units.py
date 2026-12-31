@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import phase_control as P
 
-VERSION = '4.9.1'
+VERSION = '4.9.2'
 
 def refs(paths, root):
     if not paths: raise P.PhaseError('Supply actual nonempty evidence files')

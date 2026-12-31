@@ -2,7 +2,7 @@
 name: scientific-visualization
 description: "制作证据关联的科研图表，交付编辑源与视觉复核。"
 metadata:
-  version: "4.9.1"
+  version: "4.9.2"
 ---
 
 # 正式论文图表的专业生产

@@ -16,7 +16,7 @@ import sys
 import uuid
 import artifact_io as A
 
-VERSION = '4.9.1'
+VERSION = '4.9.2'
 SCIENCE = ('objects','relationship','scope','completion_criteria','questions')
 ANSWER_STATES = {'unanswered','answered','inconclusive'}
 EXECUTION_STATES = {'not_run','working','completed','failed'}
