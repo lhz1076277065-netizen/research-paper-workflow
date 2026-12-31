@@ -7,7 +7,7 @@ def sha(path):
     return P.A.digest(Path(path))
 def require(test,message):
     if not test: raise ValueError(message)
-def child(folder, prompt, timeout=3600, stop=None, readonly=False):
+def child(folder, prompt, timeout=3600, stop=None, readonly=False, *, retry=None):
     folder=Path(folder).resolve()
     folder.mkdir(exist_ok=True,parents=True)
     logs=folder.parent/('.receipts-'+folder.name)
@@ -18,7 +18,7 @@ def child(folder, prompt, timeout=3600, stop=None, readonly=False):
         done=logs/'completed.json'
         # A scheduler may have been interrupted after the CLI wrote its final message.
         # Recover only a matching, completed attempt, never a partial transcript.
-        if not done.exists():
+        if not done.exists() and retry is None:
             for x in sorted(logs.glob('*/answer.md'),reverse=True):
                 req=x.parent/'request.txt'
                 stream=x.parent/'events.jsonl'
@@ -35,16 +35,22 @@ def child(folder, prompt, timeout=3600, stop=None, readonly=False):
                                      ended=x.stat().st_mtime,log=str(stream),log_sha=sha(stream),recovered=True))
                     break
         if done.exists():
+            require(retry is None,'席位已经完成，禁止重复调用')
             result=P.load(done)
             require(result['prompt']==ident and sha(result['report'])==result['digest'],'旧会话或报告有变更，保留原件另开版本')
             return result
         require(not stop or not stop(),'任务暂停，禁止新会话')
-        if (folder.parent/'snapshot.json').is_file():
+        previous=None
+        if retry is not None:
+            previous=retry(logs)
+        elif (folder.parent/'snapshot.json').is_file():
             require(not any(logs.glob('*/process.json')),'本席已有运行记录，保留断点，禁止自动重复调用')
         cmd=shutil.which('codex')
         require(cmd,'需要已登录的 Codex CLI')
         attempt=logs/uuid.uuid4().hex
         attempt.mkdir()
+        if previous:
+            P.save(attempt/'interrupted.json',previous)
         (attempt/'request.txt').write_text(prompt)
         output=attempt/'answer.md'
         args=[cmd,'exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--sandbox',

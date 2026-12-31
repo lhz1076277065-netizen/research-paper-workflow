@@ -30,6 +30,10 @@ def seat_record(folder, role, snapshot):
     check(digest(report) == receipt['digest'] and digest(log) == receipt['log_sha'], 'receipt_changed')
     check(digest(report.with_name('request.txt')) == receipt['prompt'], 'request_changed')
     check(digest(folder / role / 'input/paper.docx') == snapshot['paper.docx'], 'review_copy_changed')
+    materials=folder/role/'input'
+    check(not materials.is_symlink() and all(not f.is_symlink() for f in materials.rglob('*')) and
+          {str(f.relative_to(materials)):digest(f) for f in materials.rglob('*') if f.is_file()}==snapshot,
+          'review_attachments_changed')
     started, terminal, message = [], None, None
     with log.open() as f:
         for line in f:
@@ -49,7 +53,10 @@ def seat_record(folder, role, snapshot):
     verdict = lines[0].strip('*# ').upper() if lines else ''
     check(verdict in ('PASS', 'REVISE', 'BLOCKED'), 'unknown_verdict')
     flags = [dict(line=i, text=s.strip()) for i, s in enumerate(lines, 1) if MARK.search(s.strip())]
+    import review46
     return dict(thread=receipt['thread'], verdict=verdict, report=str(report),
+                academic_vote=review46.academic_vote(body,snapshot['paper.docx']),
+                conflicting_vote=verdict=='PASS' and review46.conflicting_vote(body,snapshot['paper.docx']),
                 digest=receipt['digest'], findings=flags)
 
 
@@ -84,7 +91,7 @@ def inspect_round(path):
     if targeted:
         import panel
         if panel.final_scope(assignment,snapshot):
-            scope='final'
+            scope='academic' if panel.academic_scope(assignment) else 'final'
             if sealed and not all(panel.attested(x,snapshot) for x in seats.values()):
                 errors['scope']='missing_final_attestation'
     blockers=sum(1 for v in seats.values() for item in v['findings'] if
@@ -126,7 +133,7 @@ def inspect(manifest):
             last = row['rounds'][-1]
             row.update(same_paper=last['word']==row['sha256'],
                        completed=sum(len(p['seats']) for p in row['rounds']),
-                       independent_full_rounds=sum(not p['targeted'] and p['sealed'] and not p['missing']
+                       independent_full_rounds=sum(p['review_scope']!='targeted' and p['sealed'] and not p['missing']
                                                    and not p['errors'] for p in row['rounds']))
             import continuity47
             row['continuity']=continuity47.history(row['rounds'])
@@ -138,6 +145,10 @@ def inspect(manifest):
                 row['review_status'] = 'incomplete'
             elif last['review_scope']=='targeted':
                 row['review_status'] = 'targeted_only'
+            elif any(v['conflicting_vote'] for v in last['seats'].values()):
+                row['review_status']='conflicting_verdict'
+            elif last['review_scope']=='academic':
+                row['review_status']='academic_only'
             elif last['passed'] != len(ROLES) or last['mandatory_findings']:
                 row['review_status'] = 'revision_required'
             else:
@@ -145,4 +156,14 @@ def inspect(manifest):
                 row['review_status'] = 'six_votes_only'
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             row['issues'].append(str(error))
+    # Compute only after cross-project duplicate checks. No inherited votes.
+    for row in result.values():
+        if row['issues'] or not row.get('same_paper'):
+            continue
+        last=row['rounds'][-1]
+        if last['sealed'] and last['review_scope']!='targeted' and set(last['seats'])==set(ROLES):
+            import review46
+            votes={role:s['academic_vote'] for role,s in last['seats'].items()}
+            row.update(academic_votes=votes,academic_passed=sum(v=='PASS' for v in votes.values()),
+                       current_findings=review46.current_findings(last['seats']))
     return result

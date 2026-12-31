@@ -13,6 +13,7 @@ def norm(s):
 def anchor(row,claim):
     fields=[row['id'],row['raw'],claim['line'],claim['text'],
             [(e['file']['sha256'],e.get('source_id'),e['quote'],e['locator']) for e in claim['evidence']]]
+    if 'column' in claim:fields.append(dict(column=claim['column']))
     if claim.get("derived_percentages"):fields.append(claim["derived_percentages"])
     return hashlib.sha256(json.dumps(fields,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
 
@@ -201,7 +202,8 @@ def venue_gaps(v):
     return errors
 
 def anchors(ledger):
-    return [dict(id=x['id'],line=c['line'],support_anchor=anchor(x,c),signals=warnings(c))
+    return [dict(id=x['id'],line=c['line'],support_anchor=anchor(x,c),signals=warnings(c),
+                 **({'column':c['column']} if 'column' in c else {}))
             for x in ledger['rows'] for c in x['claims'] if c.get('evidence')]
 
 def evaluate(rows,evidence):

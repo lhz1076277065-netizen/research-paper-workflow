@@ -2,7 +2,7 @@
 name: research-intake
 description: "将研究请求与材料整理为主张、证据缺口和下一项可执行任务。"
 metadata:
-  version: "4.8.0"
+  version: "4.9.0"
 ---
 
 # 研究目标与科学价值定位

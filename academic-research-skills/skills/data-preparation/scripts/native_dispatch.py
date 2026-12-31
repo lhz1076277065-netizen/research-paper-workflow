@@ -72,7 +72,7 @@ def plan(role,paths):
         if invalid:raise ValueError(invalid[0]['reason'])
         return _plan(role,paths,meta,views)
 
-def _plan(role,paths,meta=None,views=None,modern=True):
+def _plan(role,paths,meta=None,views=None,modern=True,*,replay_legacy=False):
     # meta=None is the immutable v4.5 planning rule for historical receipts.
     jobs=[];all_roles=role=='paper-audit'
     def add(tool,*args):jobs.append(dict(tool=tool,path=str(p),args=list(args)))
@@ -110,7 +110,7 @@ def _plan(role,paths,meta=None,views=None,modern=True):
                 add('publication_surface_check')
                 if all_roles or role in {'paper-deep-reading','manuscript-review','workbench'}:add('validate_reader_math')
             if all_roles or role in CITE:
-                try:refs=A.records(text)[1]
+                try:refs=A.records(text,replay_legacy=replay_legacy)[1]
                 except ValueError:refs=[]
                 if refs:
                     for t in ['postprocess','format_bibtex','validate_citations','format-checker']:add(t)
@@ -140,7 +140,7 @@ def bib_authors(raw):
     parts=re.split(r'(?<=\.),\s*(?:(?:and|&)\s+)?(?=[^,]+,\s*[A-ZÀ-Þ]\.|et al[.])',raw)
     return ' and '.join('others' if t.strip()=='et al.' else t.strip() for t in parts)
 
-def adapt(p,d,tool,legacy=False,review=True,modern=True):
+def adapt(p,d,tool,legacy=False,review=True,modern=True,*,replay_legacy=False):
     source=d/('input'+p.suffix.lower())
     if tool=='evidence_check':
         for dep in dependencies(p):
@@ -170,7 +170,7 @@ def adapt(p,d,tool,legacy=False,review=True,modern=True):
     elif tool=='results_validation_check':
         source=d/p.name;shutil.copyfile(p,source)
     elif tool in ('format_bibtex','validate_citations','format-checker','postprocess') and p.suffix.lower()!='.bib':
-        refs=A.records(A.extract(p))[1]
+        refs=A.records(A.extract(p),replay_legacy=replay_legacy)[1]
         if tool=='postprocess':
             source=d/'records.json'
             source.write_text(json.dumps([dict(title=r['title'],doi=r['doi'],source='manuscript') for r in refs],ensure_ascii=False))
@@ -366,10 +366,10 @@ def verify(receipt,role,paths,step=None,cache=CACHE):
             if data['errors']:raise ValueError('原生隔离或执行失败 '+str(data['errors'][0]['reason'])+' '+str(manifest))
             meta,views,invalid=V.inspect(paths,role,Path(tmp),role=='paper-audit' or role in DATA)
             need(not invalid and list(meta.values())==data['materials'],'用途、字段或运行材料被更改')
-            jobs=_plan(role,paths,meta,views,modern=data["policy"]==V.POLICY)
+            jobs=_plan(role,paths,meta,views,modern=data["policy"] in V.MODERN,replay_legacy=data["policy"]!=V.POLICY)
             need(data['new_processes']==(0 if data.get('origin') else len(data['calls'])),'计划缺失或实际新进程数不一致')
         else:
-            jobs=_plan(role,paths,modern=False)
+            jobs=_plan(role,paths,modern=False,replay_legacy=True)
         need(len(jobs)==len(data['calls']) and data['status']==('executed' if jobs else 'not_applicable'),'计划缺失或运行失败 '+str(manifest))
         if data.get('origin') and data['policy'] in V.TYPED:
             need(data['runtime']==_runtime(),'复用环境已变')
@@ -409,7 +409,7 @@ def _verify_one(data,manifest,cache,i,job,item,views,original=None):
             need(C.blob((d/'program'/rel.name).read_bytes())==dep['blob'],'程序依赖摘要不符')
     with tempfile.TemporaryDirectory() as tmp:
         p=Path(job['path'])
-        supplied=adapt(views.get(p,p),Path(tmp),name,mode=='native-first-1',reviewed,recent)
+        supplied=adapt(views.get(p,p),Path(tmp),name,mode=='native-first-1',reviewed,recent,replay_legacy=mode!=V.POLICY)
         for fn in ('review.json','scopes.json','manifest.json','running-digests.json'):
             need((Path(tmp)/fn).exists()==(d/fn).exists(),'审阅辅助文件已变化')
         for staged in Path(tmp).iterdir():
@@ -570,7 +570,7 @@ def panel_boundary(root,previous=None):
     if previous is None or 'file_titles' in previous:metadata=Review.title_check(stable)
     if previous is None or 'title_check' in previous:titles=check_titles(stable)
     archives=check_supplements(stable)
-    modern=previous is None or C.load(previous["private_audit"]["path"])["policy"]==V.POLICY
+    modern=previous is None or C.load(previous["private_audit"]["path"])["policy"] in V.MODERN
     files=review_materials(stable,modern)
     typed=previous is None or C.load(previous['private_audit']['path'])['policy'] in V.TYPED
     expected={}

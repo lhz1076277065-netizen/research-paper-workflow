@@ -88,6 +88,6 @@ def audit(spec):
             'unverified' if any(x.get('finish') for x in group) else
             'incomplete' if any(x.get('begin') for x in group) else 'no-receipt')
     missing=[k for k in required if states[k]!='current']
-    return dict(version='4.8.0',project_id=project,paper=paper,scope=required,stages=states,
+    return dict(version='4.9.0',project_id=project,paper=paper,scope=required,stages=states,
                 missing=missing,covered=not missing and not errors,phase_errors=errors,
                 rows=rows,semantic_certification=False,submission_authorized=False)

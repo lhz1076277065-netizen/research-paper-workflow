@@ -40,6 +40,7 @@ def prepare(start,a,template):
         spec['paper']=F.ref(paper)
         if k!=PACKAGE:
             try:_,refs=A.records(A.extract(paper))
+            except A.NumberingError:raise
             except (ValueError,UnicodeError):
                 if k==REVIEW and paper.suffix.lower()!='.pdf' and len(A.extract(paper))<500:return {}
                 refs=[]
@@ -231,7 +232,7 @@ def check_ledger(start,work):
         need(len(x['claims'])==len(r['claims']),'正文引文漏核')
         good=bool(r['claims']) and x['identity']=='verified'
         for claim,orig in zip(x['claims'],r['claims']):
-            need(all(claim[k]==orig[k] for k in ('text','line')),'引用句已更改')
+            need(all(claim.get(k)==orig.get(k) for k in ('text','line','column')),'引用句或位置已更改')
             need(claim['status'] in ('supported','partial','unsupported','unverified','misattributed'),'支持状态无效')
             need(len(claim['reason'].strip())>=8,'逐处说明证据范围')
             for e in claim['evidence']:evidence(e,claim['status']=='supported')

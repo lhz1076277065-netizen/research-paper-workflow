@@ -83,13 +83,63 @@ def confirmations(root,request=None):
     return result
 
 
+def check_grant(root,entry):
+    """Verify the location of the original text without copying personal messages."""
+    require(entry['project']==identity(root) and type(entry['additional']) is int and entry['additional']>0,
+            '须按本项目原始授权明确追加复审次数')
+    parent=Path(entry['parent'])
+    require(parent.is_absolute() and I.sha(parent/'frozen.json')==entry['parent_sha256'],'追加授权的前轮凭据已变')
+    source=local(root,entry['source'])
+    require(source.stat().st_size<=8*1024**2 and I.sha(source)==entry['sha256'],'追加授权原件发生变化')
+    body=source.read_text()
+    start,length=entry['offset'],entry['length']
+    quote=body[start:start+length]
+    require(start>=0 and quote.strip() and digest(quote)==entry['quote_sha256'] and body.count(quote)==1,
+            '需能唯一定位到追加复审授权原文')
+
+
+def review_grants(root):
+    folder=root/'.rpw-review-extensions'
+    require(not folder.is_symlink(),'追加凭据目录不能使用链接')
+    grants=[]
+    for path in folder.glob('*.json'):
+        require(not path.is_symlink(),'追加回执不能使用链接')
+        entry=P.load(path)
+        require(path.stem==digest(entry),'追加回执已改变')
+        check_grant(root,entry)
+        grants.append(entry)
+    grants.sort(key=lambda item:item['index'])
+    limit=2
+    for n,entry in enumerate(grants):
+        limit=max(limit,entry['used'])+entry['additional']
+        require(entry['index']==n and entry['limit']==limit,'追加回执次序或额度不一致')
+    return grants
+
+
+def budget(root,used=0):
+    import panel
+    records=panel.budget_records(root)
+    full=sum(row['kind']=='full' for row in records.values())
+    used=max(len(records)-full,used)
+    limit=panel.followup_limit(root)
+    return dict(full_used=full,full_left=max(0,1-full),followups_used=used,
+                followup_limit=limit,followups_left=max(0,limit-used))
+
+
 def history(rounds):
     """Inventory observations across versions. No claim that a previous vote carries over."""
     full=sum(not r['targeted'] for r in rounds)
     follow=len(rounds)-full
     incomplete=sum(bool(r['missing'] or not r['sealed'] or r['errors']) for r in rounds)
+    limit=2
+    if rounds and rounds[-1].get('folder'):
+        import panel
+        root=panel._scope(Path(rounds[-1]['folder']))
+        if (root/'.rpw-review-extensions').exists():
+            require(all(panel._scope(Path(r['folder']))==root for r in rounds),'不得跨项目使用追加额度')
+            limit=panel.followup_limit(root)
     return dict(full_used=full,followups_used=follow,full_left=max(0,1-full),
-                followups_left=max(0,2-follow),incomplete=incomplete,
+                followup_limit=limit,followups_left=max(0,limit-follow),incomplete=incomplete,
                 repeated_full=full>1,dispatch=False)
 
 
@@ -111,6 +161,7 @@ def preview(root):
         for name,state in out['steps'].items():
             if state=='verified' or state.startswith('stale') or state in ('blocked','needs_revision'):
                 out['retained' if state=='verified' else 'recheck'].append(name)
+        out.update(budget(root))
         return out
     import panel
     state=P.load(path)
@@ -157,14 +208,7 @@ def preview(root):
             check('review_chain',True)
         except (OSError,ValueError,TypeError,KeyError):
             check('review_chain',False)
-    path=root/'.rpw-review-budget.json'
-    records=P.load(path) if path.is_file() else {}
-    kinds={key:v['kind'] for key,v in records.items()}
-    for seal in panel._older_panels(root):
-        kinds.setdefault(str(seal.parent),'full' if P.load(seal)['first_round'] else 'targeted')
-    full=sum(k=='full' for k in kinds.values())
-    used=max(len(kinds)-full,state.get('review_rounds_used',0))
-    out.update(full_used=full,full_left=max(0,1-full),followups_used=used,followups_left=max(0,2-used))
+    out.update(budget(root,state.get('review_rounds_used',0)))
     return out
 
 
@@ -172,13 +216,13 @@ def adopt(root,state):
     """Called exclusively by explicit resume, under the scheduler lock."""
     report=preview(root)
     require(not report['recheck'],'旧证据有变动，先核查 '+str(report['recheck']))
-    if state.get('version')!='4.8.0':
+    if state.get('version')!='4.9.0':
         import professional_flow as F
-        require(state['version'].startswith(('4.4.','4.5.','4.6.','4.7.')),'无法识别原项目版本，保留原状态')
-        archive=root/'.rpw-history'/('before-4.8-'+I.sha(root/'autonomy.json')+'.json')
+        require(state['version'].startswith(('4.4.','4.5.','4.6.','4.7.','4.8.')),'无法识别原项目版本，保留原状态')
+        archive=root/'.rpw-history'/('before-4.9-'+I.sha(root/'autonomy.json')+'.json')
         if not archive.exists():F.save_new(archive,state)
         require(P.load(archive)==state,'旧状态归档不一致')
-        state.update(previous_version=state['version'],version='4.8.0',upgrade_report=report)
+        state.update(previous_version=state['version'],version='4.9.0',upgrade_report=report)
     state['review_rounds_used']=max(report['followups_used'],state.get('review_rounds_used',0))
     return report
 

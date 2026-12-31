@@ -1,4 +1,4 @@
-# Install and verify 4.8.0
+# Install and verify 4.9.0
 
 Use macOS or Linux. On Windows use WSL and run Codex as the same Linux user. Native Windows lacks the POSIX file locks used here. Installation requires Python 3.11+. Use Python 3.12 and Poppler for the complete research environment.
 
@@ -16,7 +16,7 @@ sh install.command
 sh install.command --check
 ```
 
-Expect `4.8.0 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
+Expect `4.9.0 verified 19`. The offline installer verifies files under ~/.agents/skills. Repeating the installation leaves matching files untouched. Review conflicts before running `sh install.command --replace`. This retains the changed directories outside skill discovery. To roll back, close affected sessions, move the new directories aside and restore matching directories from the printed previous folder. Other skills remain in place. Use `python3 install.py --dest ./sandbox/skills` to try a separate target.
 
 ## Prepare and use
 

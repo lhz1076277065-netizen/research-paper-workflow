@@ -59,7 +59,7 @@ def init(root,goal,minutes=None,src=None,final_scope=False):
         require(not (root/'.research-v4/project.json').exists(),'已有旧项目须先恢复，或指定新的独立验收目录')
         require(minutes is None or (minutes>0 and math.isfinite(minutes)),'预算无效')
         now=time.time()
-        state=dict(version='4.8.0',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
+        state=dict(version='4.9.0',day=datetime.date.today().isoformat(),goal=goal or '从零自主开展一项研究，完成一篇有发表价值的论文',
                    created=now,deadline=now+minutes*60 if minutes else None,branches=[],history=[],
                    stage='review' if src else 'frontier',round=1,status='active',interventions=0,transferred=0,
                    unresolved=[],attempts={},final_scope=final_scope,scope='existing_manuscript' if src else 'autonomous_research')
@@ -211,7 +211,8 @@ def step(root,s):
     if stage in ('final','acceptance') and s.get('last_review'):
         src=revision_folder(root,s,n)/'snapshot'
         current=Path(s['last_review'])
-    if stage in ('review','revision','recheck') and n>2:
+    limit=panel.followup_limit(root) if stage in ('review','revision','recheck','acceptance') else 2
+    if stage in ('review','revision','recheck') and n>limit:
         s['status']='review_limit'
         return save(root,s,'stopped')
     if stage=='review' and n>1:
@@ -294,7 +295,7 @@ def step(root,s):
         trials=set(panel.manifest(Path(s['frontier'])).values())
         for f in proof.get('independent_data',[]):require(I.sha(inside(study,f)) not in trials,'发现数据不可作为独立验证')
         require(plan.stat().st_mtime_ns<=(study/'results/result.json').stat().st_mtime_ns,'检验计划需先于主结果')
-        if s.get('version') in ('4.6.0','4.6.1','4.6.2','4.7.0','4.8.0'):
+        if s.get('version') in ('4.6.0','4.6.1','4.6.2','4.7.0','4.8.0','4.9.0'):
             decision=experiment_check(P.load(plan),P.load(study/'results/result.json'))
             P.save(study/'limitations.json',decision)
             branch['science']=decision
@@ -426,7 +427,7 @@ def step(root,s):
         remaining=R.actionable(pending)
         s['last_review']=str(follow)
         s['review_rounds_used']=n
-        if not pending and not panel.final_scope(target) and s.get('final_scope') and n<2:
+        if not pending and not panel.final_scope(target) and s.get('final_scope') and n<limit:
             return save(root,s,'acceptance')
         if not pending and panel.final_scope(target,snapshot):
             assessment=R.summarize(list(reversed(panel.review_chain(follow)['rounds'])),updated/'paper.docx')
@@ -436,10 +437,10 @@ def step(root,s):
             s['last_error']=str(assessment['problems'])
             return save(root,s,'stopped')
         # A targeted pass cannot certify the whole revised manuscript.
-        if not remaining or n>=2 or snapshot==panel.manifest(src):
+        if not remaining or n>=limit or snapshot==panel.manifest(src):
             s['status']=('awaiting_author' if pending and not remaining else
                          'targeted_review_complete' if not pending else
-                         'review_limit' if n>=2 else 'no_new_evidence')
+                         'review_limit' if n>=limit else 'no_new_evidence')
             return save(root,s,'stopped')
         # Carry the sealed review chain forward. Never fall back to another full panel.
         s['review_parent']=follow.name
@@ -451,13 +452,14 @@ def step(root,s):
         require(s.get('final_scope') is True and s.get('last_review') and
                 not (s.get('author_pending') or s.get('unresolved') or s.get('release_hold')),
                 '缺完整验收授权或仍有未决条件')
-        follow=root/'recheck2'
-        if s.get('review_rounds_used',n)>=2:
+        next_round=len(panel.review_chain(current)['rounds'])
+        follow=root/f'recheck{next_round}'
+        if next_round>limit:
             book=root/'.rpw-review-budget.json'
             if not book.is_file() or str(follow) not in P.load(book):raise panel.ReviewHold('复审额度已用尽')
         result=panel.complete_same_version(current,src,follow,authorized=s['final_scope'],seconds=seconds,stop=stopped)
         audit=result['review_status']
-        s.update(last_review=str(follow),review_rounds_used=2,unresolved=audit['unresolved'],
+        s.update(last_review=str(follow),review_rounds_used=next_round,unresolved=audit['unresolved'],
                  author_pending=audit['author_items'])
         if audit['review_ready']:return save(root,s,'final')
         s.update(status='review_limit',last_error=str(audit['problems'] or audit['latest']['roles']))
@@ -497,14 +499,14 @@ def run(root,goal=None,minutes=None,src=None,once=False):
     root=Path(root).resolve()
     if (root/'autonomy.json').is_file():
         previous=P.load(root/'autonomy.json')
-        if previous.get('version')!='4.8.0':return dict(previous,status='resume_required')
+        if previous.get('version')!='4.9.0':return dict(previous,status='resume_required')
     init(root,goal,minutes,src)
     with (root/'scheduler.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         while True:
             s=P.load(root/'autonomy.json')
             if s['status']!='active':return s
-            if s.get('version')!='4.8.0':
+            if s.get('version')!='4.9.0':
                 return dict(s,status='resume_required')
             reason=stop(root,s)
             if reason:
@@ -544,14 +546,14 @@ def dispatch(a):
     import recovery44
     root=Path(a.root).resolve()
     if a.op=='watch':
-        require(P.load(root/'autonomy.json').get('version')=='4.8.0','旧项目需先明确恢复')
+        require(P.load(root/'autonomy.json').get('version')=='4.9.0','旧项目需先明确恢复')
         return recovery44.install(root)
     if a.op=='unwatch':return recovery44.remove(root)
     if a.op=='auto':
         if not a.snapshot and not (root/'autonomy.json').is_file() and root.is_dir() and any(root.iterdir()):
             raise ValueError('当前目录非空。先核对已有项目并续作，新研究请用 --root 指定独立空目录')
         s=init(root,a.goal,a.minutes,Path(a.snapshot).resolve() if a.snapshot else None,final_scope=getattr(a,'final_scope',False))
-        if s['version']!='4.8.0':
+        if s['version']!='4.9.0':
             require(not a.watch,'旧项目需明确恢复后才能启用后台调度')
             return dict(project=str(root),status='resume_required',stage=s['stage'],next=['resume'])
         if a.watch:
@@ -570,7 +572,7 @@ def dispatch(a):
                 if getattr(a,'final_scope',False):
                     state['final_scope']=True
                 if (state.get('final_scope') and state['status']=='targeted_review_complete'
-                        and state.get('last_review') and state.get('review_rounds_used',state['round'])<2
+                        and state.get('last_review') and state.get('review_rounds_used',state['round'])<panel.followup_limit(root)
                         and not (state.get('author_pending') or state.get('unresolved') or state.get('release_hold'))):
                     state.update(status='active',stage='acceptance')
                     P.save(root/'autonomy.json',state)

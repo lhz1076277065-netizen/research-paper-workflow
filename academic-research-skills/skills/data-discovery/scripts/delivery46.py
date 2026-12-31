@@ -87,7 +87,7 @@ def covered_offline(old,prior,new,current):
         if not a['claims'] or len(a['claims'])!=len(b['claims']):return False
         for c,d in zip(a['claims'],b['claims']):
             if c['status']!='unverified' or d['status']!='supported':return False
-            if (c['line'],c['text'])!=(d['line'],d['text']):return False
+            if (c['line'],c['text'],c.get('column'))!=(d['line'],d['text'],d.get('column')):return False
             # Offline imports can already have excerpts, but only a blank assessment.
             # Preserve filled values. Never treat a substantive judgement as a template.
             if c.get('evidence') and c['evidence']!=d.get('evidence'):return False
@@ -227,7 +227,7 @@ def build(spec):
             if link['science_passed']!=len(panel.SEATS):problems.append('追加科学审查仍有未通过席位')
             if link['submission_pending']:problems.append('追加审查的投稿保留意见尚需逐项核实')
         except ERRORS as e:problems.append('追加审查无法接续 '+str(e))
-    if (not link or review_current(roots, revisions_out)) and (spec.get('consistency') or (main_state.get('workflow_version') in ('4.7.0','4.8.0') and main_state['scope']=='full')):
+    if (not link or review_current(roots, revisions_out)) and (spec.get('consistency') or (main_state.get('workflow_version') in ('4.7.0','4.8.0','4.9.0') and main_state['scope']=='full')):
         import research47
         try:
             frozen=roots[-1]/'editor/input'
@@ -311,8 +311,14 @@ def build(spec):
         '同版引文台账 '+('已定位' if refs['selected'] else '待判定'),
         '稿件与末轮'+('一致' if review['current_paper_match'] else '有差异'),
         '只供内部验收，外部操作另需明确授权']
+    if 'academic_votes' in last:
+        votes=list(last['academic_votes'].values())
+        summary.append(f"同版整稿学术判定通过 {votes.count('PASS')}/{len(votes)}，缺明确判定 {votes.count('unknown')}")
+    if 'current_findings' in last:
+        counts=last['current_findings']
+        summary.append(f"末轮待处理 {len(counts['actionable'])}，作者待核 {len(counts['author_only'])}，建议 {len(counts['suggestions'])}，另列历轮未核销记录")
     if link:summary.append(f"追加同版科学审查通过 {link['science_passed']}/{len(panel.SEATS)}，未改写原生票")
-    return dict(version='4.8.0',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
+    return dict(version='4.9.0',project_id=project,revision=revisions_out,phases=states,phase_errors=errors,
                 jobs=jobs,review=review,citations=refs,evidence=proof,summary=summary,
                 next=problems,readiness=not problems,publication_authorized=False,scientific_validity_certified=False)
 
@@ -340,7 +346,7 @@ def automatic(root,s,src,current):
         refs=audit_ledger(ledger,bind(paper),{P.load(receipt.with_name('begin.json'))['phase']['id']})
         if refs['receipt']!=bind(receipt) or not refs['verified46']:problems.append('逐条核对原文与主张')
         data['citation']=refs
-        if s.get('version') in ('4.7.0','4.8.0'):
+        if s.get('version') in ('4.7.0','4.8.0','4.9.0'):
             import research47
             if panel.manifest(src)!=P.load(Path(current)/'snapshot.json'):raise ValueError('附件版本发生变化')
             data['consistency']=research47.compare(src,P.load(t/'consistency.json'))

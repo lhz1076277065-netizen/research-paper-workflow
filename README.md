@@ -1,4 +1,4 @@
-# Academic Research Skills · 4.8.0
+# Academic Research Skills · 4.9.0
 
 [中文安装与使用](installation/README.zh-CN.md) · [English installation guide](installation/README.md)
 
@@ -6,15 +6,21 @@ A Codex research workflow with one coordinator and 18 specialist skills. The sui
 
 总控与 18 个专业 Skill 共同完成选题、研究设计、数据分析、论文写作、独立审稿和投稿准备。V4.7.0 加入[设计预审、按需续作和同版终稿验收](research-paper-workflow/references/upgrade47.md)，按证据复用计算，逐处比对关键主张。既有项目应在原目录续作，作者责任、伦理审批及对外操作须据实处理。
 
+## 4.9.0 · 同版学术审查与中断恢复
+
+[复审、核引与中断恢复](research-paper-workflow/references/upgrade49.md)支持直接核对编号制 Word 稿件、按原授权追加复审、检查缺席原因及单席恢复。独立列出学术判定、正式审稿意见、作者责任和投稿条件。升级前先让进行中的任务使用原版完成本轮。
+
+Use the original project and frozen review chain. A targeted review cannot clear the whole manuscript. An academic-only review never authorizes delivery or submission. Interrupted seats require explicit recovery with the original inputs. The numbered-reference parser binds citations to their position in the actual manuscript.
+
 ## 4.8.0 · 交付与审计
 
 [仓库审计、图件用途与终稿匹配](research-paper-workflow/references/upgrade48.md)支持离线核查专业步骤与压缩包。区分历史回执、当前证据、独立审稿和平台放行。
 
 ## 4.7.0 · 适用范围与终稿验收
 
-[只读查询](research-paper-workflow/references/review-status.md)不启动任务。研究设计和列映射按项目确定。每篇至多一次首审、两轮复审。定向复审只核销指定问题。需要整稿验收时按[审稿协议](research-paper-workflow/references/autonomy.md)使用 `--final-scope`，不追加额度。作者确认及投稿授权单独处理。
+[只读查询](research-paper-workflow/references/review-status.md)不启动任务。研究设计和列映射按项目确定。每篇一次首审，默认最多两轮复审。定向复审只核销指定问题。需要整稿验收时按[审稿协议](research-paper-workflow/references/autonomy.md)使用 `--final-scope`，不追加额度。作者确认及投稿授权单独处理。
 
-Run `continuity` for a read-only inventory. The workflow checks pilot evidence before analysis, reuses verified deterministic runs, and compares declared claims with the frozen files. Use `review-status` for offline reporting. Each paper has one blind panel and at most two follow-up rounds. Only use `--final-scope` when whole-manuscript acceptance is requested. It consumes an existing follow-up round and requires six independent checks of the same revision. No result authorizes submission.
+Run `continuity` for a read-only inventory. The workflow checks pilot evidence before analysis, reuses verified deterministic runs, and compares declared claims with the frozen files. Use `review-status` for offline reporting. Each paper has one blind panel and by default at most two follow-up rounds. Only use `--final-scope` when whole-manuscript acceptance is requested. It consumes an existing follow-up round and requires six independent checks of the same revision. No result authorizes submission.
 
 ## 4.8.0 · Evidence checks / 验收变更
 

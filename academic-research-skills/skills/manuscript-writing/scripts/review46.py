@@ -14,12 +14,51 @@ import source_audit as A
 MARK = re.compile(r'[【\[]\s*(重大|一般|建议)\s*[】\]]')
 VENUE = re.compile(r'投稿|编辑部|许可|费用|归档|特刊|栏目|期刊|声明|版权|授权|仓储|存储|出版|投稿系统|deposition|archive|repository|license|permissions',re.I)
 SIGN = re.compile(r'^核销\s+([a-zA-Z0-9_-]+)\s*\|\s*(fixed|rebutted|open)\s*\|\s*(.+)$')
+SCIENCE_PROTOCOL = (
+    ' 无论首行判决如何，作者本人核验、签署或许可与可独立检查的学术问题分行。'
+    '仅整稿盲审或终稿复审才另列学术整稿结论，定向复审不要写该栏。'
+    '实测并单列“全稿复核 | 实际Word的64位小写SHA256”，仅写一次。'
+    '报告末行写“学术整稿判定 | PASS 或 REVISE 或 BLOCKED | 本席同版证据及理由”，只选一个英文词。'
+    '无法验证的科学问题、影响研究合法性或数据可用性的缺口不得给学术通过。')
 PROTOCOL = (' 逐条写清该问题影响科学结论、投稿资格还是两者，须由作者本人确认的项目写“作者确认”。'
             '仅在可以无保留通过时给 PASS。定向复审时，逐个引用 followup.json 中给出的原 ID，另起一行写'
             '“核销 ID | fixed 或 rebutted 或 open（只选一个英文词） | 在本轮材料的独立核验位置及结果”。'
             '不可把建议升级为重大，不把未派意见视为已解决。新增问题另列。'
             '请将指南和正文的实际阅读与目录检查分成不同命令，确保每项都有可核对内容，不能只列路径。'
-            '复现席如可安全重算，报告实际执行输出的至少两个原样数值及至少一个实测反例或负对照，并给出可定位命令。')
+            '复现席如可安全重算，报告实际执行输出的至少两个原样数值及至少一个实测反例或负对照，并给出可定位命令。') + SCIENCE_PROTOCOL
+
+
+def academic_vote(body, word):
+    '''Report a reviewer's explicit scope only, never infer from the formal verdict.'''
+    lines = body.strip().splitlines()
+    if not lines or not word or not re.fullmatch(r'[0-9a-f]{64}', word):
+        return 'unknown'
+    if body.count('学术整稿判定') != 1 or not re.search(r'(?<![a-fA-F0-9])' + word + r'(?![a-fA-F0-9])', body):
+        return 'unknown'
+    attestations = [line.strip().strip('*') for line in lines if '全稿复核' in line and '|' in line]
+    if attestations and attestations != ['全稿复核 | ' + word]:
+        return 'unknown'
+    line = lines[-1].strip()
+    if line.startswith('**') and line.count('**') == 2:
+        line = line.replace('**', '')
+    match = re.fullmatch(r'学术整稿判定\s*\|\s*(PASS|REVISE|BLOCKED)\s*\|\s*([^|]+)', line)
+    if not match or not match[2].strip() or re.search(r'\b(PASS|BLOCKED|REVISE)\b',match[2]):
+        return 'unknown'
+    return match[1]
+
+
+def conflicting_vote(body,word):
+    # Legacy reports without this field remain subject to the original requirements.
+    return '学术整稿判定' in body and academic_vote(body,word)!='PASS'
+
+
+def current_findings(seats):
+    '''Separate the latest report from the cumulative unresolved ledger.'''
+    rows = tasks(seats)
+    return dict(actionable=[r['id'] for r in actionable(rows)],
+                author_only=[r['id'] for r in rows if r['mandatory'] and human_only(r)],
+                suggestions=[r['id'] for r in rows if not r['mandatory']])
+
 
 
 def parse_report(role,seat):
@@ -331,6 +370,9 @@ def summarize(roots,paper):
     final_scope=not seals[-1]['first_round'] and panel.final_scope(assignments,previous)
     whole=bool(seals[-1]['first_round'] or final_scope)
     six=bool(whole and matches and latest['round_clear'] and not latest['unassigned'])
+    academic_only=bool(final_scope and panel.academic_scope(assignments))
+    latest['current_findings']=current_findings(seats)
+    latest['academic_only']=academic_only
     evidence_problems=list(problems)
     if not whole:
         problems.append('本轮仅核销指定问题，未核验整稿')
@@ -340,6 +382,17 @@ def summarize(roots,paper):
     if seals[-1]['first_round'] and not seals[-1].get('clear'):
         problems.append('首审未放行')
     replication=rounds[-1]['seats'].get('replication',{}).get('trace',{})
+    if (whole and matches and not latest['unassigned'] and not evidence_problems
+            and (not final_scope or all(panel.attested(s,previous) for s in seats.values()))):
+        latest['academic_votes']={role:academic_vote(Path(s['report']).read_text(),previous.get('paper.docx'))
+                                  for role,s in seats.items()}
+    if whole and any(s['verdict']=='PASS' and conflicting_vote(Path(s['report']).read_text(),previous.get('paper.docx'))
+                     for s in seats.values()):
+        six=False
+        problems.append('首行通过与学术整稿判定不一致，须核对原报告')
+    if academic_only:
+        six=False
+        problems.append('本轮仅限学术整稿审查，不能作为正式终稿放行')
     if six and not replication_supported(replication,paths[-1]/'replication/input',seats['replication']):
         problems.append('缺独立复算或非数值来源重建与反例凭据')
     issues=[v for v in ledger.values() if v['origin']=='reviewer']
@@ -359,11 +412,16 @@ def summarize(roots,paper):
 _PERSONAL=re.compile(r'作者本人|作者确认|作者资格|作者责任|作者贡献|作者声明|署名|利益冲突|作者批准|全体作者|本人签|真实贡献|人工复核声明|人类(?:贡献|监督)|经费声明|基金声明|作者签字|\bauthorship\b|author (?:approval|contributions?)|competing interests|funding declaration|(?-i:\bCRediT\b)',re.I)
 _ACTION=re.compile(r'补做|补算|重算|缺少对照|修改(?:图|表|正文)|补实验|实验设计|分母错误|原文不支持|统计显著|未见动作|抽样偏差|数据泄漏|代码错误|无法复现|对照组|效应方向|置信区间|重新估计|样本重叠|数据偏差|结论夸大|缺失值|研究方法|文献错误|修改引文|\b(?:recalculat|reanalys|confound|bias|misquot|replicat)\w*|[0-9]%',re.I)
 
+_MIXED=re.compile(
+    r'更正(?:图|表|正文|数据|数值|引文)|(?:样本量|正文|图表|引文|原文|引用|分母|数值|统计量).{0,26}(?:不一致|矛盾|相反|不符|错误|错配)|'
+    r'(?:缺少|缺失|未取得|未经|无必要的)(?:必要的)?伦理(?:审查|审批|批准)|(?:原始|个人|受限)数据(?:使用)?(?:未经授权|使用违规)|'
+    r'(?:unapproved use|unauthori[sz]ed use|inconsistent sample|contradicts? the source|missing ethics approval)',re.I)
+
 def human_only(row):
     if not isinstance(row,dict):return False
     if row.get('status')=='awaiting_author':return True
     line=str(row.get('issue') or row.get('original') or '')
-    return bool(_PERSONAL.search(line) and not _ACTION.search(line))
+    return bool(_PERSONAL.search(line) and not _ACTION.search(line) and not _MIXED.search(line))
 
 def actionable(rows):
     return [x for x in rows if x.get('mandatory') and not human_only(x)

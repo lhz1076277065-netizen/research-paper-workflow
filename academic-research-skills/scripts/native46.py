@@ -10,8 +10,9 @@ import sys
 
 import artifact_io as IO
 
-POLICY = 'native-first-6'
-TYPED = ('native-first-5', POLICY)
+POLICY = 'native-first-7'
+MODERN = ('native-first-6', POLICY)
+TYPED = ('native-first-5', *MODERN)
 GRAPHICS = {'.eps','.svg','.tif','.tiff','.png','.jpeg','.jpg'}
 PURE = frozenset({'tabular_profile','missingness_leakage_audit','distribution_sensitivity','eda_analyzer'})
 TABLES = {'.csv', '.tsv'}
